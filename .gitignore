@@ -1,0 +1,37 @@
+# Entorno y credenciales
+.venv/
+.env
+*.key
+
+# Archivos generados en runtime
+data/*.json
+data/*.log
+data/*.bin
+data/secret.key
+logs/
+__pycache__/
+frontend/node_modules/
+frontend/.vite/
+*.pyc
+
+# Documentos generados
+docs/*.pdf
+
+# Sistema
+.DS_Store
+Thumbs.db
+data/backups/
+data/*.sqlite3*
+frontend/test-results/
+frontend/playwright-report/
+
+# v6
+.env
+data/
+logs/
+.venv/
+__pycache__/
+node_modules/
+dist/
+build/
+.DS_Store

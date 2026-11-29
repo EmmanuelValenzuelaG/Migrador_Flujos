@@ -1,0 +1,16 @@
+{
+  "previous_server_preferences_http": 404,
+  "running_instance_blocked_before_copy": true,
+  "registration_check": {
+    "ok": true,
+    "preferences_registered": true,
+    "get_without_session": 401,
+    "post_without_session": 401,
+    "network_attempted": false
+  },
+  "new_server_get_without_session": 401,
+  "new_server_post_without_session": 401,
+  "config_and_tableau_preserved": true,
+  "external_network_attempted": false,
+  "restore_passed": true
+}

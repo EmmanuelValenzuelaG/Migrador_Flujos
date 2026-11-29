@@ -1,0 +1,25 @@
+
+> pf-tableau-migrador-ui@5.1.1 test:e2e
+> playwright test
+
+[WebServer] INFO | FlowMigrator v5.1.1 iniciado
+
+Running 13 tests using 1 worker
+
+(node:18535) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 e2e/application.spec.js:40:1 › login funciona sin recursos externos y recupera errores de red (404ms)
+  ✓   2 e2e/application.spec.js:46:1 › flujo completo de simulación y publicación; no promueve acceso por grupos (518ms)
+  ✓   3 e2e/application.spec.js:54:1 › cambiar una nota exige simular nuevamente (356ms)
+  ✓   4 e2e/application.spec.js:57:1 › una inspección fallida bloquea simular y publicar (338ms)
+  ✓   5 e2e/application.spec.js:60:1 › respuestas antiguas no sustituyen la selección nueva (784ms)
+  ✓   6 e2e/application.spec.js:63:1 › usuario sin roles no recibe panel de migración (87ms)
+  ✓   7 e2e/application.spec.js:66:1 › copiar solo grupos aplica aunque no haya permisos directos nuevos (474ms)
+  ✓   8 e2e/application.spec.js:69:1 › pantalla móvil sin desbordamiento horizontal (150ms)
+  ✓   9 e2e/application.spec.js:74:1 › identidad PF local, consola desplegable y navegación responsive (935ms)
+  ✓  10 e2e/application.spec.js:99:1 › tema oscuro guardado y recuperado al recargar (1.3s)
+  ✓  11 e2e/application.spec.js:115:1 › cambiar de usuario no hereda el tema del anterior (136ms)
+  ✓  12 e2e/application.spec.js:123:1 › fallo al guardar revierte el tema y avisa (232ms)
+  ✓  13 e2e/application.spec.js:131:1 › selector de tema accesible en móvil y formularios oscuros (207ms)
+
+  13 passed (6.9s)

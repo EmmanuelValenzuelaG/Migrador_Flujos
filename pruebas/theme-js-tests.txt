@@ -1,0 +1,18 @@
+
+> pf-tableau-migrador-ui@5.1.1 test
+> node --test tests/*.test.js
+
+✔ deduplica solicitudes simultáneas (49.747ms)
+✔ PAT vencido no cierra la sesión Oracle (0.441708ms)
+✔ sesión de aplicación vencida redirige a login (0.312708ms)
+✔ señal ya cancelada cancela fetch (0.197375ms)
+✔ timeout informa que hay que comprobar resultado antes de repetir (5.42475ms)
+✔ error HTTP no JSON se reporta sin perder estado (0.512875ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 129.938417

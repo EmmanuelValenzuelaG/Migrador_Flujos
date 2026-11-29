@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es" data-theme="{{ user_theme|default('light') }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#001689">
+    <link rel="icon" href="/static/brand/pf-favicon.png" type="image/png">
+    <link rel="stylesheet" href="/static/brand/fonts.css">
+    <title>Migrador de Flujos · PF Alimentos</title>
+    {% for href in vue_css %}<link rel="stylesheet" href="{{ href }}">{% endfor %}
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>Esta aplicación necesita JavaScript para funcionar.</noscript>
+    <script type="module" src="{{ vue_js }}"></script>
+  </body>
+</html>
