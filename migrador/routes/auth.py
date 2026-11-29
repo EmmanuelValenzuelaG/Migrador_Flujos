@@ -46,9 +46,12 @@ def api_login():
         return jsonify({"ok": False, "error": "Ingresa tu correo y clave."}), 400
     try:
         row = verify_credentials(login, password)
-    except Exception:
-        logger.exception("Error login Oracle")
-        return jsonify({"ok": False, "error": "No se pudo conectar a Oracle. Revisa la configuración y la bitácora técnica."}), 500
+    except Exception as exc:
+        from ..auth import ORA
+        from ..oracle_errors import describe_oracle_error
+        kind, message = describe_oracle_error(exc, ORA.get("dsn", ""))
+        logger.exception("Error login Oracle (%s)", kind)
+        return jsonify({"ok": False, "error_kind": kind, "error": message}), 503
     if not row:
         _record_login_failure(client_ip)
         return jsonify({"ok": False, "error": "Correo o clave incorrectos."}), 401
