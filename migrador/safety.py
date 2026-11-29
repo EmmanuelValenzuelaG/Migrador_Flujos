@@ -5,10 +5,10 @@ import secrets
 import sqlite3
 import time
 from urllib.parse import urlsplit
-from flask import g, jsonify, request, session
+from flask import current_app, g, jsonify, request, session
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType
-from .core import app, CONFIG, data_path
+from .core import CONFIG, data_path
 
 MIGRATIONS = {'/api/migrate', '/api/ds/migrate', '/api/wb/migrate', '/api/patch_display_settings'}
 
@@ -17,12 +17,11 @@ def _fingerprint(data):
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
 
 def _serializer():
-    return URLSafeTimedSerializer(app.secret_key, salt='migration-preflight-v1')
+    return URLSafeTimedSerializer(current_app.secret_key, salt='migration-preflight-v1')
 
 def _invalid(message, status=400):
     return jsonify(ok=False, error_kind='VALIDATION_ERROR', error=message), status
 
-@app.before_request
 def validate_request():
     if not request.path.startswith('/api/') or request.method not in ('POST', 'PUT', 'DELETE', 'PATCH'):
         return
@@ -85,11 +84,10 @@ def validate_request():
         except (BadSignature, SignatureExpired):
             return _invalid('La simulación venció o es inválida. Simula nuevamente.', 409)
 
-@app.after_request
 def attach_simulation(response):
     if request.path in MIGRATIONS and response.is_json and response.status_code < 300:
         payload = response.get_json()
         if payload.get('ok') and payload.get('dry_run') and hasattr(g, 'simulation_binding'):
             payload['simulation_token'] = _serializer().dumps({**g.simulation_binding, 'nonce': secrets.token_hex(16)})
-            response.set_data(app.json.dumps(payload))
+            response.set_data(current_app.json.dumps(payload))
     return response

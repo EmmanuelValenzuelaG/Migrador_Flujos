@@ -1,11 +1,15 @@
 """Cliente Tableau: sesiones compartidas, cachés, reintentos y descargas."""
 import os
 import re
+import threading
 
 import tableauserverclient as TSC
-from .core import (CONFIG, _TB_LOCK, _TB_POOL, logger, state)
+from .core import (CONFIG, logger, state)
 from .errors import (classify_tableau_error)
 from .tls import tableau_tls_verify
+from .logging_setup import remember_secret
+from .paths import safe_filename
+from time import monotonic
 
 class TableauContentDownloadError(RuntimeError):
     """Error de descarga con metadata suficiente para clasificarlo y auditarlo."""
@@ -36,12 +40,15 @@ def tb_connect(url, site, name, val):
     s.session.verify = verify
     _boost_session_pool(s)   # pool + reintentos con backoff para TODAS las llamadas
     s.auth.sign_in(auth)
+    token = getattr(s, "auth_token", None)
+    remember_secret(token)
     # Negociar la versión real UNA sola vez, ya autenticado (antes se hacía 2 veces =
     # 2 round-trips extra por conexión). El piso duro de abajo cubre si esto falla.
     try:
         s.use_server_version()
     except Exception:
-        pass
+        # La sesión sigue siendo válida con la versión mínima configurada.
+        logger.debug("No se pudo negociar la versión de Tableau.", exc_info=True)
     # Piso mínimo DURO: PF corre Tableau 2025.1 (API 3.25). Si use_server_version
     # falla o el .env trae un valor viejo, se usaría una API incompatible.
     # OJO: las versiones se comparan como (major, minor), NO como float —
@@ -56,11 +63,10 @@ def tb_connect(url, site, name, val):
     return s
 
 def _download_content(server, endpoint, item_id, out_dir, default_ext, include_extract=True):
-    """Descarga paquetes Tableau sin depender del parser de cabeceras de TSC 0.28.
-
-    Funciona para flows, workbooks y datasources; valida status, tamaño y escritura
-    atómica para no dejar paquetes parciales si la red se corta.
-    """
+    """Descarga paquetes Tableau y valida tamaño y escritura atómica."""
+    if isinstance(server, TableauClient):
+        return server.call(lambda raw: _download_content(
+            raw, getattr(raw, endpoint.name), item_id, out_dir, default_ext, include_extract))
     url = "{0}/{1}/content".format(endpoint.baseurl, item_id)
     params = {"includeExtract": "true"} if include_extract else None
     resp = server.session.get(url, params=params,
@@ -82,6 +88,7 @@ def _download_content(server, endpoint, item_id, out_dir, default_ext, include_e
             candidate = os.path.basename(match.group(1).strip().replace("\\", "/"))
             if candidate and candidate not in (".", ".."):
                 fname = candidate
+    fname = safe_filename(fname)
     if not os.path.splitext(fname)[1]:
         fname += default_ext
     final_path = os.path.join(out_dir, fname)
@@ -104,47 +111,33 @@ def _download_content(server, endpoint, item_id, out_dir, default_ext, include_e
         try:
             resp.close()
         except Exception:
-            pass
+            # El cierre HTTP no cambia el resultado de la descarga.
+            logger.debug("No se pudo cerrar el stream de Tableau.", exc_info=True)
         if os.path.exists(temp_path):
             try:
                 os.remove(temp_path)
             except OSError:
-                pass
+                logger.warning("No se pudo eliminar la descarga parcial de Tableau.", exc_info=True)
 
 def _download_flow(server, flow_id, out_dir):
-    """Descarga robusta de un .tflx. Evita el bug de TSC 0.28 (`flows.download`):
-    - lee `Content-Disposition` con cgi y truena con KeyError si el header no viene;
-    - con la capa de reintentos, el stream se consume y da StreamConsumedError.
-    Aquí hacemos el GET directo, validamos el status (500 → error claro, no KeyError),
-    derivamos el nombre nosotros y leemos el stream UNA sola vez."""
     return _download_content(server, server.flows, flow_id, out_dir, ".tflx",
                              include_extract=True)
 
-def tb_disconnect(s):
-    """Cierra una conexión, EXCEPTO si es una sesión compartida del pool
-    (cerrarla rompería a los demás endpoints que la están usando)."""
-    try:
-        if s is None:
-            return
-        with _TB_LOCK:
-            if s in _TB_POOL.values():
-                return
-        s.auth.sign_out()
-    except Exception:
-        pass
+def source_flows(force=False):
+    return state.get_or_load("flows", lambda: tb_call(
+        "source", lambda server: list(TSC.Pager(server.flows))), force=force)
+
 
 def ensure_source_connected():
-    """Devuelve la sesión compartida de Test. La validación real la hace tb_call
-    (reintento ante 401); el chequeo antiguo con server_info era un endpoint PÚBLICO
-    que respondía OK aunque el token estuviera muerto — nunca detectaba nada."""
-    s = _server_conn("source")
-    state["source_server"] = s
-    return s
+    return tableau_client("source")
+
 
 def find_project(server, path):
     ap = list(TSC.Pager(server.projects))
     if "/" in path:
         parts = [p.strip() for p in path.split("/") if p.strip()]
+        if not parts:
+            raise ValueError("Indica una carpeta de Tableau válida.")
         cur = None
         for p in ap:
             if p.name.lower() == parts[0].lower() and p.parent_id is None:
@@ -186,89 +179,159 @@ def build_project_paths(server):
 
 def _dest_ds_full(force=False):
     """Fuentes del DESTINO con su contentUrl real: [{name, project, content_url}] (cacheado)."""
-    if not force and state.get("dest_ds_full") is not None:
-        return state["dest_ds_full"]
-    dest = _server_conn("dest")
-    try:
-        out = [{"name": d.name,
-                "project": getattr(d, "project_name", "") or "",
-                "content_url": getattr(d, "content_url", "") or ""}
-               for d in TSC.Pager(dest.datasources)]
-    finally:
-        tb_disconnect(dest)
-    state["dest_ds_full"] = out
-    return out
+    return state.get_or_load("dest_ds_full", lambda: tb_call("dest", lambda server: [
+        {"name": d.name, "project": getattr(d, "project_name", "") or "",
+         "content_url": getattr(d, "content_url", "") or ""}
+        for d in TSC.Pager(server.datasources)]), force=force)
 
-def _get_dest_datasources(force=False):
-    """Compat: [(name, project_name), ...] derivado de _dest_ds_full."""
-    return [(d["name"], d["project"]) for d in _dest_ds_full(force)]
 
 def _dest_users(force=False):
-    """Usuarios del servidor destino (para el multiselección): [{id, name}] (cacheado).
-    Con auto-reconexión si la sesión expiró; nunca cachea un resultado fallido."""
-    if not force and state.get("dest_users") is not None:
-        return state["dest_users"]
-    us = tb_call("dest", lambda dest: [
-        {"id": u.id, "name": u.name, "fullname": getattr(u, "fullname", "") or ""}
-        for u in TSC.Pager(dest.users)])
-    us.sort(key=lambda x: (x["name"] or "").lower())
-    state["dest_users"] = us
-    return us
+    return _server_users("dest", force)
 
-def _server_conn(server_key):
-    """Conexión COMPARTIDA a Tableau por servidor ('source'=Test, 'dest'=Producción).
-    CRÍTICO: un PAT solo admite UNA sesión a la vez — cada sign-in nuevo con el mismo
-    PAT invalida la sesión anterior. Antes cada endpoint abría su propia conexión y,
-    con llamadas en paralelo (la UI carga lista+usuarios a la vez), una sesión mataba
-    a la otra → 'a veces no cargan las fuentes'. Ahora hay UNA sesión por servidor,
-    creada bajo lock y reutilizada por todos."""
-    with _TB_LOCK:
-        s = _TB_POOL.get(server_key)
-        if s is not None:
-            return s
+
+def source_catalogue(kind, force=False):
+    endpoint = {"ds": "datasources", "wb": "workbooks"}[kind]
+
+    def load():
+        return tb_call("source", lambda server: sorted(
+            [{"id": item.id, "name": item.name, "project_name": getattr(item, "project_name", "")}
+             for item in TSC.Pager(getattr(server, endpoint))], key=lambda item: item["name"].lower()))
+
+    return state.get_or_load(f"source_{kind}_items", load, force=force)
+
+
+def destination_projects(force=False):
+    return state.get_or_load("projects", lambda: tb_call("dest", build_project_paths), force=force)
+
+
+_TB_LOCKS = {key: threading.RLock() for key in ("source", "dest")}
+_TB_POOL = {}
+_TB_GENERATION = dict.fromkeys(_TB_LOCKS, 0)
+_TB_LAST_USED = {}
+
+
+def _session(server_key):
+    with _TB_LOCKS[server_key]:
+        if server_key not in _TB_POOL:
+            prefix = server_key.upper()
+            _TB_POOL[server_key] = tb_connect(*(CONFIG[f"{prefix}_{name}"] for name in
+                                               ("SERVER", "SITE", "PAT_NAME", "PAT_VALUE")))
+            _TB_GENERATION[server_key] += 1
+        server = _TB_POOL[server_key]
+        now = monotonic()
+        keepalive = float(CONFIG["TABLEAU_KEEPALIVE_SECONDS"])
+        if keepalive > 0 and now - _TB_LAST_USED.get(server_key, now) >= keepalive:
+            try:
+                options = TSC.RequestOptions(pagesize=1)
+                server.projects.get(options)
+            except Exception as exc:
+                if classify_tableau_error(exc)["kind"] != "AUTH_ERROR":
+                    raise
+                _tb_reset(server_key, sign_out=False)
+                return _session(server_key)
+        _TB_LAST_USED[server_key] = now
+        return server, _TB_GENERATION[server_key]
+
+
+def _tb_reset(server_key, *, sign_out=True):
+    """Invalida la sesión y los inventarios leídos con ella."""
+    with _TB_LOCKS[server_key]:
+        server = _TB_POOL.pop(server_key, None)
+        _TB_LAST_USED.pop(server_key, None)
+        state.clear(keep=("connected",))
         if server_key == "source":
-            s = tb_connect(CONFIG["SOURCE_SERVER"], CONFIG["SOURCE_SITE"],
-                           CONFIG["SOURCE_PAT_NAME"], CONFIG["SOURCE_PAT_VALUE"])
-        else:
-            s = tb_connect(CONFIG["DEST_SERVER"], CONFIG["DEST_SITE"],
-                           CONFIG["DEST_PAT_NAME"], CONFIG["DEST_PAT_VALUE"])
-        _TB_POOL[server_key] = s
-        return s
+            from .flow_analysis import _FLOW_ANALYSIS_CACHE
+            _FLOW_ANALYSIS_CACHE.clear()
+        from .permission_cache import _content_perm_invalidate
+        _content_perm_invalidate()
+        if server is not None and sign_out:
+            try:
+                add_http_options = getattr(server, "add_http_options", None)
+                if add_http_options:
+                    add_http_options({"timeout": (3, 5)})
+                server.auth.sign_out()
+            except Exception:
+                # Una sesión expirada normalmente rechaza también el cierre.
+                logger.debug("Tableau no confirmó el cierre de la sesión %s.", server_key)
 
-def _tb_reset(server_key):
-    """Descarta la sesión compartida (expirada/rota) para que la próxima reconecte."""
-    with _TB_LOCK:
-        s = _TB_POOL.pop(server_key, None)
-    if s is not None:
-        try:
-            s.auth.sign_out()
-        except Exception:
-            pass
 
-def tb_call(server_key, fn):
-    """Ejecuta fn(conexión) con auto-reconexión: si Tableau responde 'sesión inválida'
-    (401 — típico cuando el PAT firmó en otro lado o expiró), reconecta y reintenta 1 vez."""
+def tb_call(server_key, fn, *, retry=True):
+    """Renueva una sola vez la sesión que recibió un 401."""
+    server, generation = _session(server_key)
     try:
-        return fn(_server_conn(server_key))
-    except Exception as e:
-        if classify_tableau_error(e)["kind"] == "AUTH_ERROR":
-            logger.warning("Sesión Tableau (%s) expirada — reconectando…", server_key)
-            _tb_reset(server_key)
-            return fn(_server_conn(server_key))
-        raise
+        return fn(server)
+    except Exception as exc:
+        if classify_tableau_error(exc)["kind"] != "AUTH_ERROR":
+            raise
+        with _TB_LOCKS[server_key]:
+            if _TB_GENERATION[server_key] == generation and server_key in _TB_POOL:
+                logger.warning("Sesión Tableau (%s) expirada. Reconectando.", server_key)
+                _tb_reset(server_key, sign_out=False)
+            server, _ = _session(server_key)
+        if not retry:
+            raise
+        return fn(server)
+
+
+class _Endpoint:
+    _lazy = {"populate_permissions": "permissions", "populate_groups": "groups",
+             "populate_users": "users", "populate_connections": "connections"}
+
+    def __init__(self, client, name):
+        self.client = client
+        self.name = name
+
+    def call(self, fn, *, retry=True):
+        return self.client.call(lambda server: fn(getattr(server, self.name)), retry=retry)
+
+    def get(self, request_options=None):
+        return self.call(lambda endpoint: endpoint.get(request_options))
+
+    def __getattr__(self, method):
+        def invoke(*args, **kwargs):
+            def execute(endpoint):
+                result = getattr(endpoint, method)(*args, **kwargs)
+                if method in self._lazy:
+                    field = self._lazy[method]
+                    value = list(getattr(args[0], field) or [])
+                    setattr(args[0], f"_{field}", lambda: value)
+                return result
+            return self.call(execute, retry=method.startswith(("get", "populate")))
+        return invoke
+
+
+class TableauClient:
+    """Expone operaciones de TSC sin retener referencias a la sesión autenticada."""
+    _endpoints = ("projects", "flows", "datasources", "workbooks", "users", "groups",
+                  "schedules", "jobs")
+
+    def __init__(self, server_key):
+        self.server_key = server_key
+        for name in self._endpoints:
+            setattr(self, name, _Endpoint(self, name))
+
+    @property
+    def version(self):
+        return self.call(lambda server: server.version)
+
+    def call(self, fn, *, retry=True):
+        return tb_call(self.server_key, fn, retry=retry)
+
+
+def tableau_client(server_key):
+    return TableauClient(server_key)
+
 
 def _server_users(server_key, force=False):
     """Usuarios de un servidor (Test/Prod): [{id, name, fullname}] (cacheado).
     Con auto-reconexión si la sesión expiró; nunca cachea un resultado fallido."""
-    ck = "users_" + server_key
-    if not force and state.get(ck) is not None:
-        return state[ck]
-    us = tb_call(server_key, lambda s: [
-        {"id": u.id, "name": u.name, "fullname": getattr(u, "fullname", "") or ""}
-        for u in TSC.Pager(s.users)])
-    us.sort(key=lambda x: (x["name"] or "").lower())
-    state[ck] = us
-    return us
+    def load():
+        return tb_call(server_key, lambda server: sorted(
+            [{"id": user.id, "name": user.name, "fullname": getattr(user, "fullname", "") or ""}
+             for user in TSC.Pager(server.users)], key=lambda user: (user["name"] or "").lower()))
+
+    return state.get_or_load("users_" + server_key, load, force=force)
+
 
 def _boost_session_pool(s, size=24):
     """Amplía el pool de conexiones HTTP y agrega REINTENTOS con backoff exponencial
@@ -282,10 +345,15 @@ def _boost_session_pool(s, size=24):
             backoff_factor=0.4,                       # esperas ~0, 0.4, 0.8 s (falla rápido)
             status_forcelist=[429, 500, 502, 503, 504],
             allowed_methods=frozenset(["GET", "HEAD", "OPTIONS"]),
-            raise_on_status=False, respect_retry_after_header=True,
+            raise_on_status=False, respect_retry_after_header=True, retry_after_max=15,
         )
         ad = HTTPAdapter(pool_connections=size, pool_maxsize=size, max_retries=retry)
         s.session.mount("https://", ad)
         s.session.mount("http://", ad)
     except Exception:
         logger.warning("No se pudo configurar reintentos/pool de sesión", exc_info=True)
+
+
+def close_tableau_sessions():
+    for server_key in _TB_LOCKS:
+        _tb_reset(server_key)

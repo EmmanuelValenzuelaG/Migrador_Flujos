@@ -1,8 +1,8 @@
 """Migración y reescritura segura de fuentes y libros Tableau."""
 import json
 import os
+from pathlib import Path
 import re
-import shutil
 import tempfile
 import threading
 import zipfile
@@ -12,8 +12,10 @@ from defusedxml.ElementTree import fromstring as safe_fromstring, parse as safe_
 import tableauserverclient as TSC
 from .core import (CONFIG, data_path, logger, state)
 from .errors import (_friendly_error, classify_tableau_error)
-from .tableau import (_dest_ds_full, _download_content, _server_conn, ensure_source_connected, find_project, tb_disconnect)
-from .permissions import (_apply_prod_extras, _prod_note, _snapshot_prod_content)
+from .tableau import (_dest_ds_full, _download_content, tableau_client, ensure_source_connected, find_project)
+from .permission_metadata import (_apply_prod_extras, _prod_note, _snapshot_prod_content)
+
+_FILTER_PERMS_LOCK = threading.Lock()
 
 def _hr_from_config():
     hr = []
@@ -73,9 +75,6 @@ def _read_twb_bytes(path):
     with open(path, "rb") as f:
         return f.read()
 
-FILTER_PERMS_PATH = data_path("filter_perms.json")
-_FILTER_PERMS_LOCK = threading.Lock()
-
 def _clean_filter_name(col):
     """De un 'column' de Tableau ([ds].[none:Planta:nk]) saca el nombre legible (Planta)."""
     seg = (col or "").split("].[")[-1].strip("[]")
@@ -96,49 +95,34 @@ def find_workbook_filters(twb_bytes):
             seen.add(name.lower()); out.append(name)
     return sorted(out, key=lambda x: x.lower())
 
+def _read_filter_perms(path):
+    try:
+        with path.open(encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return {}
+
+
 def load_filter_perms():
     with _FILTER_PERMS_LOCK:
-        if os.path.isfile(FILTER_PERMS_PATH):
-            try:
-                with open(FILTER_PERMS_PATH, encoding="utf-8") as handle:
-                    return json.load(handle)
-            except Exception:
-                pass
-    return {}
+        return _read_filter_perms(data_path("filter_perms.json"))
 
-def _write_filter_perms_unlocked(m):
-    os.makedirs(os.path.dirname(FILTER_PERMS_PATH), exist_ok=True)
-    fd, temp_path = tempfile.mkstemp(
-        prefix="filter_perms_", suffix=".tmp",
-        dir=os.path.dirname(FILTER_PERMS_PATH),
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(m, handle, indent=2, ensure_ascii=False)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp_path, FILTER_PERMS_PATH)
-    finally:
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
-
-def save_filter_perms(m):
-    """Escritura atómica: nunca deja JSON truncado."""
-    with _FILTER_PERMS_LOCK:
-        _write_filter_perms_unlocked(m)
 
 def update_filter_perms(workbook_name, permissions):
-    """Lectura-modificación-escritura bajo un mismo lock para evitar actualizaciones perdidas."""
     with _FILTER_PERMS_LOCK:
-        current = {}
-        if os.path.isfile(FILTER_PERMS_PATH):
-            try:
-                with open(FILTER_PERMS_PATH, encoding="utf-8") as handle:
-                    current = json.load(handle)
-            except Exception:
-                current = {}
+        path = data_path("filter_perms.json")
+        current = _read_filter_perms(path)
         current[workbook_name] = permissions
-        _write_filter_perms_unlocked(current)
+        fd, temp_path = tempfile.mkstemp(prefix="filter_perms_", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(current, handle, indent=2, ensure_ascii=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_path, path)
+        finally:
+            Path(temp_path).unlink(missing_ok=True)
+
 
 def find_workbook_ds_deps(twb_bytes):
     """Fuentes de datos PUBLICADAS de las que depende un workbook.
@@ -255,185 +239,137 @@ def patch_workbook_ids(twbx_path, id_map):
             zo.writestr(it.filename, data)
     return (pp, cnt) if cnt else (twbx_path, 0)
 
-def _publish_dep(s, dest, dproj, sid, name, td):
-    """Publica en Prod una fuente desde Test y devuelve su contentUrl real."""
-    dpath = _download_content(s, s.datasources, sid, td, ".tdsx", include_extract=True)
-    dpp, _ = patch_package_hosts(dpath, _hr_from_config())
-    try:
-        dni = TSC.DatasourceItem(project_id=dproj.id, name=name)
-    except TypeError:
-        dni = TSC.DatasourceItem(dproj.id); dni.name = name
-    pub = dest.datasources.publish(dni, dpp, mode=TSC.Server.PublishMode.Overwrite)
-    state["dest_ds_full"] = None; state["dest_datasources"] = None
-    return getattr(pub, "content_url", "") or ""
+def _validate_package(path, kind):
+    if not zipfile.is_zipfile(path):
+        safe_parse(path)
+        return
+    with zipfile.ZipFile(path) as package:
+        if package.testzip():
+            raise ValueError("Paquete Tableau corrupto.")
+        suffix = ".tds" if kind == "ds" else ".twb"
+        names = [name for name in package.namelist() if name.lower().endswith(suffix)]
+        if len(names) != 1:
+            raise ValueError(f"El paquete debe contener un único archivo {suffix}.")
+        safe_fromstring(package.read(names[0]))
+
+
+def _resolve_workbook_dependencies(path, selections):
+    deps = find_workbook_ds_deps(_read_twb_bytes(path))
+    manual = {row["from_caption"].strip(): row for row in (selections or [])
+              if row.get("from_caption")}
+    full = _dest_ds_full()
+    urls = {row["content_url"] for row in full if row["content_url"]}
+    by_repo, by_name = {}, {}
+    for row in full:
+        url = row["content_url"]
+        if url:
+            by_repo.setdefault(_ds_repo_id(row["name"]), set()).add(url)
+            by_name.setdefault(row["name"].lower(), set()).add(url)
+    missing, resolution, id_map = [], [], {}
+    for dep in deps:
+        caption = (dep.get("caption") or "").strip()
+        repo = dep.get("repo_id") or _ds_repo_id(caption)
+        if not repo:
+            continue
+        choice = manual.get(caption, {})
+        target = (choice.get("to_content_url") or "").strip()
+        if not target and choice.get("to_name"):
+            matches = by_name.get(choice["to_name"].strip().lower(), set())
+            if len(matches) == 1:
+                target = next(iter(matches))
+        if target:
+            how = "pick-prod"
+        elif repo in urls:
+            target, how = repo, "ya-en-prod"
+        else:
+            matches = by_repo.get(repo) or by_repo.get(_ds_repo_id(caption), set())
+            if len(matches) == 1:
+                target, how = next(iter(matches)), "prod-por-nombre"
+            else:
+                missing.append(caption or repo)
+                continue
+        if target not in urls:
+            raise ValueError(f"Fuente destino inválida: {caption or repo}")
+        if target != repo:
+            id_map[repo] = target
+        resolution.append({"caption": caption, "repo_id": repo, "target": target, "how": how})
+    if missing:
+        raise ValueError("Dependencias sin resolver. Migra las fuentes faltantes o selecciona su "
+                         "equivalente antes de publicar: " + ", ".join(missing))
+    if id_map:
+        path, rebound = patch_workbook_ids(path, id_map)
+    else:
+        rebound = 0
+    return path, rebound, resolution
+
+
+def _publication_result(base, published, backup, resolution, rebound, logs):
+    warnings = sum(row["type"] == "warning" for row in logs)
+    result = {**base, "state": "COMPLETED_WITH_WARNINGS" if warnings else "COMPLETED",
+              "published_id": published.id, "rebound": rebound, "deps_published": [],
+              "deps_missing": [], "deps_errors": [], "deps_resolution": resolution,
+              "logs": logs, "report": {"dependencias_publicadas": 0, "dependencias_faltantes": 0,
+                                       "errores_dependencias": 0, "advertencias": warnings}}
+    if backup:
+        result["backup_path"] = backup
+    return result
+
 
 def _migrate_content(kind, cid, dest_project, dry, wb_rebind=None,
                      viewers=None, note="", executor="usuario", filter_perms=None):
-    """kind: 'ds' (datasource) o 'wb' (workbook)."""
-    td = tempfile.mkdtemp(); dest = None; logs = []
-    try:
-        s = ensure_source_connected()
-        getter = s.datasources if kind == "ds" else s.workbooks
+    """Prepara el paquete, resuelve sus dependencias y respalda antes de publicar."""
+    from .backups import backup_content
+    from .permission_cache import _content_perm_invalidate
+
+    source = ensure_source_connected()
+    endpoint_name, suffix = ("datasources", ".tdsx") if kind == "ds" else ("workbooks", ".twbx")
+    getter = getattr(source, endpoint_name)
+    with tempfile.TemporaryDirectory() as directory:
         item = getter.get_by_id(cid)
-        path = _download_content(s, getter, cid, td,
-                                 ".tdsx" if kind == "ds" else ".twbx",
-                                 include_extract=True)
-        if zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path) as package:
-                if package.testzip():
-                    raise ValueError("Paquete Tableau corrupto.")
-                suffix = ".tds" if kind == "ds" else ".twb"
-                names = [name for name in package.namelist() if name.lower().endswith(suffix)]
-                if len(names) != 1:
-                    raise ValueError(f"El paquete debe contener un único archivo {suffix}.")
-                safe_fromstring(package.read(names[0]))
-        else:
-            safe_parse(path)
-        pp, hc = patch_package_hosts(path, _hr_from_config())
-        deps_published = []; deps_missing = []; deps_errors = []; rebound = 0; resolution = []
-        dest = _server_conn("dest")
-        dproj = find_project(dest, dest_project)
+        path = _download_content(source, getter, cid, directory, suffix, include_extract=True)
+        _validate_package(path, kind)
+        path, host_count = patch_package_hosts(path, _hr_from_config())
+        dest = tableau_client("dest")
+        project = find_project(dest, dest_project)
+        endpoint = getattr(dest, endpoint_name)
+        snapshot = _snapshot_prod_content(endpoint, item.name, project.id)
+        result = {"ok": True, "name": item.name, "dest_project": dest_project, "host_count": host_count}
+        rebound, resolution, logs = 0, [], []
+        if kind == "wb":
+            path, rebound, resolution = _resolve_workbook_dependencies(path, wb_rebind)
+        if dry:
+            result["dry_run"] = True
+            if kind == "wb":
+                result.update(rebound=rebound, deps_resolution=resolution)
+            return result
+
+        backup = backup_content(dest, endpoint, snapshot, kind)
+        mode = TSC.Server.PublishMode.Overwrite
         if kind == "ds":
-            snapshot = _snapshot_prod_content(dest.datasources, item.name, dproj.id)
-            if dry:
-                return {"ok": True, "dry_run": True, "name": item.name, "dest_project": dest_project,
-                        "host_count": hc}
-            from .backups import backup_content
-            backup_content(dest, dest.datasources, snapshot, "ds")
-            try:
-                ni = TSC.DatasourceItem(project_id=dproj.id, name=item.name)
-            except TypeError:
-                ni = TSC.DatasourceItem(dproj.id); ni.name = item.name
-            pub = dest.datasources.publish(ni, pp, mode=TSC.Server.PublishMode.Overwrite)
-            state.pop("prod_content_ds", None)
-            state.pop("dest_ds_full", None)
-            state.pop("dest_datasources", None)
-            from .permissions import _content_perm_invalidate
-            _content_perm_invalidate("dest")
-            for typ, m in _apply_prod_extras(dest, dest.datasources, pub, _prod_note(note, executor), viewers, snapshot):
-                logger.info("DS extras: %s", m)
-                logs.append({"type": typ, "msg": m})
+            published = endpoint.publish(TSC.DatasourceItem(project.id, name=item.name), path, mode=mode)
+            state.invalidate("dest_ds_full")
         else:
-            snapshot = _snapshot_prod_content(dest.workbooks, item.name, dproj.id)
-            # SOLUCIÓN DEFINITIVA: el libro referencia sus fuentes publicadas por contentUrl.
-            # El contentUrl de PreProd NO coincide con el de Prod, por eso fallaban todos.
-            # Resolvemos el contentUrl REAL de cada fuente en Prod (publicándola desde Test
-            # si falta) y reescribimos el <repository-location id> del libro a ese valor.
             try:
-                deps = find_workbook_ds_deps(_read_twb_bytes(pp))
-                pick = {}
-                for rb in (wb_rebind or []):
-                    if rb.get("from_caption") and (rb.get("to_content_url") or rb.get("to_name")):
-                        pick[rb["from_caption"].strip()] = {
-                            "name": (rb.get("to_name") or "").strip(),
-                            "cu": (rb.get("to_content_url") or "").strip()}
-                full = _dest_ds_full()
-                prod_cu = set(d["content_url"] for d in full if d["content_url"])
-                prod_repo_cu = {}; prod_name_cu = {}
-                for d in full:
-                    if d["content_url"]:
-                        key = _ds_repo_id(d["name"])
-                        if key in prod_repo_cu:
-                            prod_repo_cu[key] = None
-                        else:
-                            prod_repo_cu[key] = d["content_url"]
-                        prod_name_cu.setdefault(d["name"].lower(), d["content_url"])
-                src_repo = {}; src_name = {}
-                for d in TSC.Pager(s.datasources):
-                    src_repo.setdefault(_ds_repo_id(d.name), (d.name, d.id))
-                    src_name.setdefault(d.name.lower(), (d.name, d.id))
-                logger.info("LIBRO '%s': %d dependencias publicadas; %d fuentes en Prod.",
-                            item.name, len(deps), len(full))
-                logger.info("LIBRO deps = %s", [(d.get("caption"), d.get("repo_id")) for d in deps])
-                id_map = {}
-                for dep in deps:
-                    rid = dep.get("repo_id") or _ds_repo_id(dep.get("caption", ""))
-                    cap = (dep.get("caption") or "").strip()
-                    if not rid:
-                        continue
-                    target = None; how = ""
-                    chosen = pick.get(cap)
-                    if chosen:                                   # 1) elección manual del usuario
-                        if chosen.get("cu"):                     # el select ya trae el contentUrl real
-                            target = chosen["cu"]; how = "pick-prod"
-                        elif chosen.get("name"):
-                            target = prod_name_cu.get(chosen["name"].lower())
-                            how = "pick-prod" if target else ""
-                    if not target and rid in prod_cu:            # 2) ya existe con ese contentUrl
-                        how = "ya-en-prod"
-                        resolution.append({"caption": cap, "repo_id": rid, "target": rid, "how": how})
-                        logger.info("LIBRO dep cap=%r rid=%r -> %s", cap, rid, how)
-                        continue
-                    if not target:                                # 3) existe en Prod por nombre
-                        target = prod_repo_cu.get(rid) or prod_repo_cu.get(_ds_repo_id(cap))
-                        if target:
-                            how = "prod-por-nombre"
-                    if not target:
-                        deps_missing.append(cap or rid)
-                        how = "Falta migrar o seleccionar la fuente en Producción"
-                    if target and target not in prod_cu:
-                        raise ValueError(f"Fuente destino inválida: {cap or rid}")
-                    if target and target != rid:
-                        id_map[rid] = target
-                    resolution.append({"caption": cap, "repo_id": rid, "target": target, "how": how})
-                    logger.info("LIBRO dep cap=%r rid=%r -> target=%r (%s)", cap, rid, target, how)
-                logger.info("LIBRO id_map = %s", id_map)
-                if id_map:
-                    pp, rebound = patch_workbook_ids(pp, id_map)
-            except Exception as de:
-                logger.exception("Dependencias del libro")
-                deps_errors.append(str(de))
-            if deps_missing or deps_errors:
-                raise ValueError("Dependencias sin resolver. Migra las fuentes faltantes o selecciona su equivalente antes de publicar: " + "; ".join(deps_missing + deps_errors))
-            if dry:
-                return {"ok": True, "dry_run": True, "name": item.name, "dest_project": dest_project,
-                        "host_count": hc, "rebound": rebound, "deps_resolution": resolution}
-            from .backups import backup_content
-            backup_content(dest, dest.workbooks, snapshot, "wb")
-            try:
-                ni = TSC.WorkbookItem(project_id=dproj.id, name=item.name)
-            except TypeError:
-                ni = TSC.WorkbookItem(dproj.id); ni.name = item.name
-            try:
-                pub = dest.workbooks.publish(ni, pp, mode=TSC.Server.PublishMode.Overwrite,
+                published = endpoint.publish(TSC.WorkbookItem(project.id, name=item.name), path, mode=mode,
                                              skip_connection_check=False)
-                state.pop("prod_content_wb", None)
-                from .permissions import _content_perm_invalidate
-                _content_perm_invalidate("dest")
-            except Exception as wpe:
-                info = classify_tableau_error(wpe)
+            except Exception as exc:
+                logger.exception("Falló la publicación del libro.")
+                info = classify_tableau_error(exc)
                 return {"ok": False, "state": "FAILED", "error_kind": info["kind"],
-                        "error": _friendly_error(info, item.name),
-                        "deps_published": deps_published, "deps_missing": deps_missing,
-                        "deps_errors": deps_errors, "deps_resolution": resolution,
+                        "error": _friendly_error(info, item.name), "deps_published": [],
+                        "deps_missing": [], "deps_errors": [], "deps_resolution": resolution,
                         "rebound": rebound, "logs": logs}
-            # ── Permisos por filtro (metadatos en la app) + visualización ──
-            fp = filter_perms or {}
-            extra_viewers = set(viewers or [])
-            if fp:
+            if filter_perms:
                 try:
-                    update_filter_perms(item.name, fp)
-                except Exception as e:
-                    logger.warning("No se pudo guardar filter_perms: %s", e)
-                logs.append({"type": "warning", "msg": "Los filtros guardados son metadata; no implementan seguridad de filas en Tableau."})
-            # ── Nota + permisos de visualización (usuarios directos + de filtros) ──
-            for typ, m in _apply_prod_extras(dest, dest.workbooks, pub, _prod_note(note, executor),
-                                             sorted(extra_viewers), snapshot):
-                logger.info("WB extras: %s", m)
-                logs.append({"type": typ, "msg": m})
-        warnings = sum(1 for row in logs if row["type"] == "warning") + len(deps_errors)
-        return {"ok": True,
-                "state": "COMPLETED_WITH_WARNINGS" if warnings else "COMPLETED",
-                "name": item.name, "published_id": pub.id,
-                "host_count": hc, "dest_project": dproj.name, "rebound": rebound,
-                "deps_published": deps_published, "deps_missing": deps_missing,
-                "deps_errors": deps_errors, "deps_resolution": resolution,
-                "logs": logs,
-                "report": {"dependencias_publicadas": len(deps_published),
-                           "dependencias_faltantes": len(deps_missing),
-                           "errores_dependencias": len(deps_errors),
-                           "advertencias": warnings}}
-    finally:
-        if dest:
-            tb_disconnect(dest)
-        shutil.rmtree(td, ignore_errors=True)
+                    update_filter_perms(item.name, filter_perms)
+                except (OSError, ValueError):
+                    logger.warning("No se pudo guardar la metadata de filtros.", exc_info=True)
+                    logs.append({"type": "warning", "msg": "No se pudo guardar la metadata de filtros."})
+                else:
+                    logs.append({"type": "warning", "msg": "Los filtros guardados son metadata de la aplicación."})
+        _content_perm_invalidate("dest")
+        extras = _apply_prod_extras(dest, endpoint, published, _prod_note(note, executor),
+                                    sorted(set(viewers or [])), snapshot)
+        logs.extend({"type": level, "msg": message} for level, message in extras)
+        result["dest_project"] = project.name
+        return _publication_result(result, published, backup, resolution, rebound, logs)

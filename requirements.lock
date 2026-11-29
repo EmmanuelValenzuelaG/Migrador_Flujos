@@ -1,4 +1,4 @@
-# Dependencias productivas verificadas en Python 3.14, macOS arm64
+# Python 3.12+ en Windows 11 y macOS.
 bcrypt==5.0.0
 blinker==1.9.0
 certifi==2026.10.18
@@ -25,3 +25,21 @@ urllib3==2.8.0
 waitress==3.0.2
 Werkzeug==3.1.9
 colorama==0.4.6; sys_platform == "win32"
+pywebview==6.2.1
+truststore==0.10.5
+keyring==25.7.0
+bottle==0.13.5
+proxy_tools==0.1.0
+jaraco.classes==3.4.0
+jaraco.context==6.1.2
+jaraco.functools==4.6.0
+more-itertools==11.2.1
+pyobjc-core==13.1; sys_platform == "darwin"
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
+pyobjc-framework-Quartz==13.1; sys_platform == "darwin"
+pyobjc-framework-WebKit==13.1; sys_platform == "darwin"
+pyobjc-framework-Security==13.1; sys_platform == "darwin"
+pyobjc-framework-UniformTypeIdentifiers==13.1; sys_platform == "darwin"
+pythonnet==3.0.5; sys_platform == "win32"
+clr-loader==0.2.7.post0; sys_platform == "win32"
+pywin32-ctypes==0.2.3; sys_platform == "win32"

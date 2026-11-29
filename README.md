@@ -1,107 +1,91 @@
-# Migrador de Flujos 5.1.1 — candidato a producción
+# Migrador de Flujos Tableau 6.0.0
 
-Entrega corregida y validada localmente el 19 de octubre de 2026. El backend usa Flask/Waitress y la interfaz Vue viene compilada. No se necesita Node.js para ejecutar la aplicación.
+Aplicación local para inspeccionar y migrar flujos de Tableau Prep, fuentes publicadas y libros entre Test/PreProd y Producción. Incluye administración de roles Oracle, copia de permisos Tableau y endpoints para Microsoft Graph y Scheduler. La interfaz Vue compilada se distribuye con la aplicación.
 
-**Estado: candidato para aceptación en la red corporativa.** Las pruebas locales no certifican la conexión real a Oracle/Tableau/Graph, la ejecución de flujos, las credenciales embebidas ni la compatibilidad de todos los paquetes de la empresa. No se ha publicado contenido ni modificado la red interna durante la revisión.
+## Instalar y ejecutar
 
-## Instalación en Windows
+Usa Python 3.12 o posterior. Windows 11 usa Microsoft Edge WebView2 y macOS usa WebKit. Los comandos siguientes se ejecutan desde la raíz del proyecto.
 
-Usar Python 3.14 de 64 bits para reproducir la versión del runtime probado. El código admite 3.11–3.14, pero otras versiones y Windows requieren su propia aceptación; no se han ejecutado en este equipo macOS.
+**Windows 11, PowerShell**
 
-```bat
-py -3.14 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.lock
-# Este paquete privado ya incluye .env; no reemplazarlo.
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m migrador
 ```
 
-Configurar `.env` con los valores del equipo autorizado, o copiar su `.env` existente tras revisarlo. No usar la llave de sesión que venía en el ZIP original: se genera una nueva por instalación. No instalar ni copiar un `.venv` de otro sistema.
-
-```bat
-.venv\Scripts\python.exe scripts\preflight.py --config
-iniciar.bat
-```
-
-## Instalación en macOS o Linux
+**macOS**
 
 ```sh
-python3.14 -m venv .venv
-.venv/bin/python -m pip install -r requirements.lock
-# Este paquete privado ya incluye .env; no reemplazarlo.
-# Completar .env en el equipo autorizado.
-.venv/bin/python scripts/preflight.py --config
-.venv/bin/python flow_app.py
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m migrador
 ```
 
-En macOS, `iniciar.command` permite iniciar después de instalar y configurar. No usar el Python 3.9 de sistema de macOS: el paquete entregado exige una versión moderna con OpenSSL.
+En una instalación nueva, crea la configuración a partir de `.env.example` en el directorio de usuario y completa Oracle para habilitar el primer ingreso. Los administradores pueden editar la configuración de los servicios en la aplicación. `SOURCE_*` corresponde a Test/PreProd y `DEST_*` a Producción. El sitio puede quedar vacío para el sitio predeterminado. Oracle admite Easy Connect o un alias TNS y las claves heredadas `ORACLE_USER`, `ORACLE_PASSWORD` y `ORACLE_DSN`.
 
-La URL predeterminada es `http://127.0.0.1:55480`. `FLOW_PORT` permite cambiarla y `FLOW_OPEN_BROWSER=0` evita abrir el navegador. Se escucha únicamente en loopback. Usar una sola instancia del proceso; la aplicación contiene estado compartido en memoria. Esta entrega no configura un servicio de Windows, un proxy inverso ni exposición a otros equipos.
+La aplicación escucha en `127.0.0.1`. En escritorio selecciona un puerto libre. `--port` y `FLOW_PORT` permiten especificarlo, con prioridad para `--port`. Un segundo arranque avisa que ya hay una instancia activa para el mismo directorio. La ventana de escritorio permite seleccionar la carpeta de TNS, guardar reportes y abrir respaldos locales.
 
-## Configuración
+## Datos, bitácora y credenciales
 
-Ver `.env.example`. Las claves `SOURCE_*` corresponden a Test/PreProd y `DEST_*` a Producción. `SOURCE_SITE` y `DEST_SITE` pueden quedar vacíos para el sitio predeterminado. Oracle acepta `ORA_USER`, `ORA_PASSWORD`, `ORA_TNS_ALIAS`, o los alias previos `ORACLE_USER`, `ORACLE_PASSWORD`, `ORACLE_DSN`.
+| Plataforma | Directorio de usuario | Almacén seguro |
+| --- | --- | --- |
+| Windows 11 | `%APPDATA%\Migrador de Flujos\` | Administrador de credenciales de Windows |
+| macOS | `~/Library/Application Support/Migrador de Flujos/` | Llavero de macOS |
 
-La validación TLS está habilitada. Para certificados internos, configurar `TABLEAU_CA_BUNDLE` con una ruta absoluta a un PEM de la CA corporativa. No existe una opción de producción que desactive la validación. Los clientes directos de descargas y del scheduler usan la sesión configurada con esa CA.
+`FLOW_DATA_DIR` permite elegir otro directorio mediante una variable del entorno del proceso. Dentro se encuentran `.env`, `data/` con SQLite, la clave de firma local y los respaldos, y `logs/flow_app.log` con rotación. Cada simulación o publicación tiene un identificador de operación en la bitácora y en la cabecera `X-Operation-ID`.
 
-Roles predeterminados: 224 administración, 225 flujos, 226 fuentes y 227 libros. `ORACLE_ADMIN_ROLE_IDS` también concede administración. Los cambios de roles se almacenan en una transacción Oracle. Un usuario sin roles no recibe módulos de migración.
+Los valores de los PAT y la contraseña de conexión Oracle se trasladan al almacén seguro cuando está disponible. El editor muestra si cada credencial está configurada y permite reemplazarla. Si el almacén está inaccesible, al iniciar se registra un aviso y se leen las credenciales ya presentes en la configuración. Las sesiones de Graph se conservan en el almacén seguro o, si falta, durante la ejecución actual.
 
-La sesión de la aplicación dura hasta ocho horas y puede invalidarse por roles/estado Oracle, con caché de usuario de hasta 45 segundos. Las cookies son HttpOnly/SameSite Strict. `SESSION_COOKIE_SECURE=0` corresponde a HTTP local; usar 1 si se configura HTTPS. Un PAT de Tableau vencido ya no se interpreta como cierre de la sesión Oracle.
+### Actualizar desde 5.1.1
 
-El editor de configuración está reservado a administradores y entrega secretos al navegador del administrador para poder editarlos. No debe utilizarse en equipos compartidos sin cerrar sesión. Las escrituras de `.env` son atómicas. No cambiar configuración mientras haya migraciones activas: la aplicación rechaza ese conflicto.
+1. Cierra 5.1.1 antes de iniciar 6.0.0. Conserva su configuración, datos y bitácoras junto al proyecto o al ejecutable anterior en la ubicación desde la que iniciarás la actualización.
+2. Abre 6.0.0 con la cuenta del sistema que la usará. Copia una vez los archivos anteriores a su directorio de usuario y conserva los archivos que ya existan allí. Una vez guardadas las credenciales en el almacén seguro, vacía sus asignaciones en el archivo que importó.
+3. Revisa la bitácora, inicia sesión y confirma los proyectos, preferencias y respaldos. Si usabas OneDrive, vuelve a autorizar la cuenta para que los tokens queden en el almacén seguro.
+
+### TLS corporativo
+
+Tableau y Microsoft Graph validan HTTPS con `truststore` y los certificados del sistema. Si falla la validación, pide al equipo de TI instalar la CA corporativa en el almacén de confianza de Windows o macOS y reinicia. Para Tableau también puedes indicar un PEM con `TABLEAU_CA_BUNDLE`.
+
+### Roles y sesión
+
+Los roles Oracle predeterminados son **224** para administración, **225** para flujos, **226** para fuentes y **227** para libros. `ORACLE_ADMIN_ROLE_IDS` agrega roles administrativos. Los cambios de rol se guardan en una transacción Oracle. La sesión local usa una cookie HttpOnly y SameSite Strict, con vigencia de hasta ocho horas y consulta periódica de roles.
 
 ## Migrar contenido
 
-1. Seleccionar contenido y carpetas destino. Esperar una inspección correcta.
-2. Revisar conexiones, permisos existentes y dependencias. Las reglas existentes se conservarán; el selector de usuarios añade accesos directos nuevos, no elimina reglas anteriores ni promueve miembros de grupos automáticamente.
-3. En libros, migrar primero las fuentes faltantes usando el módulo de fuentes, y seleccionar sus equivalentes en Producción. Los nombres ambiguos no se resuelven arbitrariamente. La migración de libros ya no publica fuentes adicionales de forma implícita.
-4. Simular. Ahora se descarga y valida el paquete, se procesa su transformación, se comprueban los proyectos y se leen los permisos previos. La simulación no publica ni escribe un respaldo de producción.
-5. Publicar después de revisar el resultado. La autorización de simulación dura diez minutos y está ligada a usuario, ruta, parámetros y configuración. Se consume una sola vez; si el resultado es incierto, verificar en Tableau antes de volver a simular/publicar.
+1. Selecciona el contenido y la carpeta destino. Espera el resultado de inspección y revisa conexiones, dependencias y permisos.
+2. Para libros, migra primero las fuentes faltantes y selecciona sus equivalentes en Producción. Resuelve de forma explícita las coincidencias ambiguas.
+3. Simula con los parámetros que publicarás. La simulación descarga y transforma el paquete, comprueba proyectos y revisa el contenido previo. La autorización de publicación dura diez minutos y se consume una vez.
+4. Confirma la publicación. Si ya existe contenido en el mismo proyecto, la aplicación respalda el paquete y la descripción, los permisos explícitos y el SHA-256 en `data/backups/`. Si falla el respaldo, se interrumpe la publicación.
 
-El proceso comprueba de nuevo el contenido al publicar. Un cambio externo del paquete o de los permisos entre simulación y publicación sigue siendo posible: no hay transacción distribuida con Tableau ni bloqueo de cambios hechos por otras herramientas.
+Los permisos existentes se restauran después de reemplazar el contenido. Los usuarios seleccionados reciben accesos directos adicionales. Los filtros por usuario son metadata informativa dentro del migrador. Para Excel y OneDrive, un campo de ruta vacío conserva la conexión existente. Las credenciales OAuth se aprovisionan en Tableau por separado.
 
-Antes de reemplazar contenido existente se descarga un respaldo a `data/backups/`, junto a descripción, reglas explícitas, proyecto y SHA-256 del contenido. Si falla la lectura previa o el respaldo, no se publica. Los respaldos no tienen borrado automático: establecer retención corporativa y controlar el espacio disponible. No son una copia completa de la configuración del servidor, credenciales externas, schedules ni políticas de proyecto.
+Si aparece una advertencia tras publicar, revisa el resultado y el contenido en Tableau. Una desconexión durante una escritura puede dejar un resultado incierto. Comprueba el servidor antes de volver a simular y publicar. Los respaldos locales requieren una política de retención y espacio suficiente.
 
-Si Tableau ya publicó y falla la restauración de metadata/permisos, el resultado aparece con advertencias. No se realiza rollback automático. Una desconexión durante un POST puede dejar un resultado incierto; no se reintentan automáticamente las escrituras.
-
-**Los “permisos por filtro” son metadata informativa de esta aplicación. No son seguridad por fila ni cambian las reglas de filtrado de Tableau.** Tampoco conceden acceso adicional al libro.
-
-Las rutas de Excel/OneDrive no se inventan ni precargan con un destino supuesto. Un campo vacío conserva la conexión existente. Las rutas y OAuth deben comprobarse en la red real; cambiar una ruta no aprovisiona una credencial OAuth en Tableau.
-
-## Otros módulos
-
-- Copia de permisos: previsualización de reglas y grupos, aplicación con resultado parcial y reintento de recursos fallidos. Un fallo de escaneo se informa; no equivale a un inventario completo.
-- Administración: lectura de usuarios Oracle y asignación/revocación de roles gestionados por la aplicación.
-- Configuración: edición restringida de las variables soportadas y reinicio de conexiones/cachés.
-- Actividad: filtrado, copia, descarga y limpieza de mensajes de la interfaz.
-- Scheduler y Microsoft Graph: conservan endpoints de backend, pero no tienen un panel dedicado en la interfaz Vue entregada. Sus contratos están sujetos a aceptación con los servicios reales.
-- `patch_display_settings`: la operación sobre un flujo utiliza el mismo camino protegido de simulación, respaldo y publicación que la migración. La corrección de un JSON directo no publica.
-
-## Repetir pruebas
+## Modo navegador y verificación
 
 ```sh
-python -m compileall -q migrador scripts flow_app.py
-python -m unittest discover -s tests -v
-python scripts/preflight.py
+python -m migrador --browser --port 55480
+python -m unittest discover -s tests
+python -m migrador --smoke-test
 ```
 
-Para modificar/reconstruir la interfaz, instalar Node.js con npm y ejecutar:
+El modo navegador abre la interfaz local. Usa `FLOW_OPEN_BROWSER=0` para acceder manualmente a la URL. El smoke test recorre ingreso, inventario, inspección y simulaciones de los tres tipos de contenido con Oracle y Tableau ficticios.
+
+Para reconstruir la interfaz o preparar un paquete, instala Node.js con npm en el equipo de desarrollo:
 
 ```sh
 cd frontend
 npm ci
 npm run build
 npm test
-npx playwright install chromium
-npm run test:e2e
 ```
 
-Playwright inicia un servidor local de recursos en 127.0.0.1:55481 y simula APIs de la interfaz. Elegir el ejecutable Python con `TEST_PYTHON` si `python` no apunta al entorno instalado. Los tests de navegador no validan Oracle ni Tableau reales. El servidor de pruebas no incorpora bypass de autenticación al producto.
+## Empaquetar
 
-Para medir cobertura (herramienta solo de desarrollo):
+Instala `requirements-dev.txt` en el entorno virtual y prepara las dependencias del frontend. Compila en la plataforma y arquitectura de destino.
 
-```sh
-python -m pip install coverage==7.16.2
-python -m coverage run --source=migrador -m unittest discover -s tests -v
-python -m coverage report
-```
+- En Windows, ejecuta `powershell -File scripts/build_windows.ps1`. El resultado es `dist/Migrador de Flujos.exe`. ImageMagick permite generar el icono a partir del SVG.
+- En macOS, ejecuta `bash scripts/build_mac.sh`. El resultado es `dist/Migrador de Flujos.app`. Con `rsvg-convert` e `iconutil` se genera el icono de la app.
 
-Consultar `docs/ACEPTACION_PRODUCCION.md`, `docs/CAMBIOS.md` y las evidencias adjuntas al paquete de entrega.
+El [registro de revisión](REVIEW.md) detalla las correcciones, la cobertura y las validaciones pendientes en equipos de destino.

@@ -8,8 +8,8 @@ sys.path.insert(0, str(ROOT))
 
 def check():
     import migrador
-    from migrador import app
-    from migrador import preferences  # Registro explícito, idempotente.
+    from migrador import create_app
+    app = create_app()
     if Path(migrador.__file__).resolve().parent != ROOT / 'migrador':
         raise RuntimeError('Se está cargando otro paquete migrador fuera de esta instalación.')
     methods = set()

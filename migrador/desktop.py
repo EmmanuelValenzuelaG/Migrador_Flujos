@@ -1,0 +1,155 @@
+"""Servidor local y ventana nativa del Migrador de Flujos."""
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+from threading import Event, Thread
+from time import monotonic
+from urllib.error import URLError
+from urllib.request import ProxyHandler, build_opener
+
+from waitress import create_server
+from waitress.wasyncore import close_all
+
+from .auth import close_oracle_pool
+from .graph import stop_graph
+from .logging_setup import logger
+from .paths import APP_NAME, safe_filename
+from .tableau import close_tableau_sessions
+
+
+class NativeBridge:
+    def __init__(self, root, file_dialog):
+        self._root = Path(root)
+        self._file_dialog = file_dialog
+        self._window = None
+
+    def pick_folder(self):
+        result = self._window.create_file_dialog(self._file_dialog.FOLDER)
+        return result[0] if result else None
+
+    def save_file(self, nombre):
+        path = self._resolve(nombre)
+        downloads = (self._root / "downloads").resolve()
+        if path is None or not path.is_file() or not path.is_relative_to(downloads):
+            return None
+        result = self._window.create_file_dialog(
+            self._file_dialog.SAVE, save_filename=safe_filename(path.name))
+        if not result:
+            self._remove_download(path)
+            return None
+        target = Path(result[0])
+        if path != target.resolve():
+            shutil.copyfile(path, target)
+            self._remove_download(path)
+        return str(target)
+
+    def open_path(self, ruta):
+        path = self._resolve(ruta)
+        if path is None:
+            return False
+        if platform.system() == "Windows":
+            if path.is_dir():
+                os.startfile(str(path))
+            else:
+                subprocess.Popen(["explorer.exe", "/select,", str(path)])
+        elif platform.system() == "Darwin":
+            subprocess.Popen(["open", str(path)] if path.is_dir() else ["open", "-R", str(path)])
+        else:
+            return False
+        return True
+
+    def _remove_download(self, path):
+        path.unlink(missing_ok=True)
+        if path.parent != (self._root / "downloads").resolve():
+            try:
+                path.parent.rmdir()
+            except OSError:
+                # La carpeta puede contener otras descargas.
+                pass
+
+    def _resolve(self, value):
+        if not isinstance(value, str):
+            return None
+        try:
+            path = Path(value).resolve(strict=True)
+            root = self._root.resolve()
+            allowed = (root / "data" / "backups", root / "downloads")
+            if any(path.is_relative_to(base) for base in allowed):
+                return path
+        except (OSError, RuntimeError, ValueError):
+            return None
+        return None
+
+
+def _wait_ready(url, exited):
+    opener = build_opener(ProxyHandler({}))
+    deadline = monotonic() + 10
+    while not exited.is_set() and monotonic() < deadline:
+        try:
+            with opener.open(url + "/healthz", timeout=0.5) as response:
+                if response.status == 200:
+                    return
+        except (OSError, URLError):
+            exited.wait(0.05)
+    raise RuntimeError("El servidor local no respondió durante el arranque.")
+
+
+@contextmanager
+def local_server(app, port):
+    channels = {}
+    server = create_server(app, map=channels, host="127.0.0.1", port=port, threads=16,
+                           channel_timeout=900, asyncore_loop_timeout=0.25)
+    url = f"http://127.0.0.1:{server.effective_port}"
+    exited = Event()
+
+    def serve():
+        try:
+            server.run()
+        except Exception:
+            logger.exception("Falló el servidor local.")
+        finally:
+            exited.set()
+
+    thread = Thread(target=serve, name="waitress", daemon=True)
+    try:
+        thread.start()
+        _wait_ready(url, exited)
+        yield url, exited
+    finally:
+        try:
+            server.close()
+            close_all(channels, ignore_all=True)
+            if thread.ident is not None:
+                thread.join(timeout=5)
+            server.task_dispatcher.shutdown()
+        finally:
+            stop_graph()
+            close_tableau_sessions()
+            close_oracle_pool()
+
+
+def run_desktop(app, root, port, publish_port):
+    import webview
+
+    app.config["DESKTOP"] = True
+    with local_server(app, port) as (url, _):
+        publish_port(int(url.rsplit(":", 1)[1]))
+        bridge = NativeBridge(root, webview.FileDialog)
+        bridge._window = webview.create_window(
+            APP_NAME, url, width=1360, height=860, min_size=(1100, 700), js_api=bridge)
+        options = {"gui": "edgechromium"} if platform.system() == "Windows" else {}
+        webview.start(**options)
+
+
+def show_message(message):
+    """Muestra avisos de inicio en aplicaciones sin consola."""
+    if platform.system() == "Windows":
+        from ctypes import windll
+        windll.user32.MessageBoxW(None, message, APP_NAME, 0x40)
+    elif platform.system() == "Darwin":
+        subprocess.run(["osascript", "-e",
+                        "on run argv\n display alert \"Migrador de Flujos\" message (item 1 of argv)\nend run",
+                        message], check=False)

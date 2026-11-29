@@ -1,7 +1,0 @@
-{
-  "ok": true,
-  "preferences_registered": true,
-  "get_without_session": 401,
-  "post_without_session": 401,
-  "network_attempted": false
-}

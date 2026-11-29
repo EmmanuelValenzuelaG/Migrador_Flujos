@@ -6,7 +6,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from migrador import app
+from app_fixture import app
 from migrador.errors import classify_tableau_error
 
 

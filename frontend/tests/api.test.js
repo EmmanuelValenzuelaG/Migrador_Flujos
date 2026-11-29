@@ -34,7 +34,7 @@ test('error HTTP no JSON se reporta sin perder estado',async()=>{
   await assert.rejects(api('/test'),e=>e.status===503&&e.message==='Servicio caído')
 })
 
-test('ruta de preferencias ausente informa reparación sin mostrar HTML',async()=>{
+test('ruta de preferencias ausente indica revisar la versión sin mostrar HTML',async()=>{
   globalThis.fetch=async()=>new Response('<!doctype html><h1>Not Found</h1>',{status:404})
   await assert.rejects(api('/api/preferences'),e=>e.status===404&&e.kind==='INSTALLATION_ERROR'&&!e.message.includes('<')&&e.message.includes('instancia anterior'))
 })

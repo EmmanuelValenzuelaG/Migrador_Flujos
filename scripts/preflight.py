@@ -12,12 +12,12 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument('--config', action='store_true', help='Exigir configuración productiva; no comprueba conectividad.')
-parser.add_argument('--env', type=Path, default=ROOT / '.env')
+parser.add_argument('--env', type=Path, help='Ruta de configuración alternativa.')
 args = parser.parse_args()
 checks = []
 def check(name, ok, detail=''):
     checks.append({'check': name, 'ok': bool(ok), 'detail': detail})
-check('Python compatible', (3, 11) <= sys.version_info[:2] <= (3, 14), sys.version.split()[0])
+check('Python compatible', sys.version_info[:2] >= (3, 12), sys.version.split()[0])
 check('OpenSSL habilitado', ssl.OPENSSL_VERSION.startswith('OpenSSL'), ssl.OPENSSL_VERSION)
 try:
     from packaging.requirements import Requirement
@@ -41,9 +41,13 @@ except Exception:
 for name in ('templates/login.html', 'templates/vue.html', 'static/pf-icon.svg'):
     check('Archivo ' + name, (ROOT / name).is_file())
 if args.config:
-    from dotenv import dotenv_values
-    values = {**os.environ, **(dotenv_values(args.env, interpolate=False) if args.env.is_file() else {})}
-    check('Archivo de configuración', args.env.is_file(), 'Se omiten sus valores por seguridad.')
+    sys.path.insert(0, str(ROOT))
+    from migrador.config import RuntimeConfig
+    from migrador.paths import user_root
+    from migrador.secret_store import system_secret_store
+    path = args.env or user_root() / '.env'
+    values = RuntimeConfig(path, system_secret_store()).refresh()
+    check('Archivo de configuración', path.is_file(), 'Se omiten sus valores por seguridad.')
     for key in ('SOURCE_SERVER', 'SOURCE_PAT_NAME', 'SOURCE_PAT_VALUE', 'DEST_SERVER', 'DEST_PAT_NAME', 'DEST_PAT_VALUE'):
         check('Configurada ' + key, bool(values.get(key)))
     for key in ('SOURCE_SERVER', 'DEST_SERVER'):

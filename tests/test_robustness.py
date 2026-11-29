@@ -4,7 +4,8 @@ import unittest
 
 from migrador.core import OperationConflict, operation_guard
 from migrador.errors import api_error, classify_tableau_error
-from migrador.permissions import _caps_list, _prod_note_entry
+from migrador.permission_rules import _caps_list
+from migrador.permission_metadata import _prod_note_entry
 from migrador.tableau import TableauContentDownloadError, _download_content
 from migrador.workbooks import _rewrite_twb_ids
 

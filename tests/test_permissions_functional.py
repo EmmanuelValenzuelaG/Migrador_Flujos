@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 import tableauserverclient as TSC
-from migrador import permissions as p
+from migrador import permissions as p, permission_metadata as metadata
 
 class PermissionFunctionalTests(unittest.TestCase):
     def setUp(self):
@@ -17,7 +17,7 @@ class PermissionFunctionalTests(unittest.TestCase):
         self.item = NS(id='item', name='Libro')
         self.row = {'type':'libro','label':'Libro','id':'item','name':'Libro','caps':{'Read':'Allow'},
                     'caps_list':['Ver: Permitir'],'grantees':set(),'_item':self.item,'_ep':self.endpoint}
-        self.patches = [patch.object(p,'_server_conn',return_value=self.server),
+        self.patches = [patch.object(p,'tableau_client',return_value=self.server),
                         patch.object(p.TSC,'Pager',return_value=[self.source,self.target]),
                         patch.object(p,'_scan_source_perms',return_value=[self.row]),
                         patch.object(p,'_perm_audit'), patch.object(p,'_tech_log')]
@@ -79,8 +79,8 @@ class PermissionFunctionalTests(unittest.TestCase):
 
     def test_extras_restore_permissions_description_and_add_viewer(self):
         old=TSC.PermissionsRule(self.source,{'Read':'Allow'})
-        with patch.object(p,'_set_description_rest') as description:
-            messages=p._apply_prod_extras(self.server,self.endpoint,self.item,'new',['target'],{'description':'old','rules':[old]})
+        with patch.object(metadata,'_set_description_rest') as description:
+            messages=metadata._apply_prod_extras(self.server,self.endpoint,self.item,'new',['target'],{'description':'old','rules':[old]})
         self.assertEqual(description.call_args.args[2],'old\nnew')
         self.assertEqual(self.endpoint.update_permissions.call_count,2)
         self.assertTrue(any(kind=='success' for kind,_ in messages))
@@ -88,7 +88,7 @@ class PermissionFunctionalTests(unittest.TestCase):
     def test_extras_failed_permission_restore_emits_warning(self):
         self.endpoint.update_permissions.side_effect=RuntimeError('failed')
         rule=TSC.PermissionsRule(self.source,{'Read':'Allow'})
-        r=p._apply_prod_extras(self.server,self.endpoint,self.item,'',[],{'rules':[rule]})
+        r=metadata._apply_prod_extras(self.server,self.endpoint,self.item,'',[],{'rules':[rule]})
         self.assertTrue(any(kind=='warning' for kind,_ in r))
 
 if __name__=='__main__':unittest.main()

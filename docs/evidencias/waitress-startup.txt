@@ -1,2 +1,0 @@
-INFO | FlowMigrator v5.1.1 iniciado
-FlowMigrator v5.1.1 — http://127.0.0.1:52060

@@ -3,16 +3,17 @@ import os
 import sqlite3
 from contextlib import contextmanager
 
-from flask import jsonify, request
-from .core import app, data_path, logger
+from flask import Blueprint, current_app, jsonify, request
+from .core import data_path, logger
 from .auth import current_user, login_required
 
+bp = Blueprint("preferences", __name__)
 THEMES = frozenset(('light', 'dark'))
 
 
 @contextmanager
 def _database():
-    path = app.config.get('PREFERENCES_DB_PATH') or data_path('user_preferences.sqlite3')
+    path = current_app.config.get('PREFERENCES_DB_PATH') or data_path('user_preferences.sqlite3')
     connection = sqlite3.connect(path, timeout=10)
     try:
         if os.name != 'nt':
@@ -43,7 +44,7 @@ def write_theme(user_id, theme):
                            'ON CONFLICT(user_id) DO UPDATE SET theme=excluded.theme', (int(user_id), theme))
 
 
-@app.route('/api/preferences', methods=['GET', 'POST'])
+@bp.route('/api/preferences', methods=['GET', 'POST'])
 @login_required
 def api_preferences():
     # La identidad siempre proviene de la sesión Oracle validada, nunca del body.
@@ -60,7 +61,7 @@ def api_preferences():
         return jsonify(ok=False, error='No se pudo guardar o leer el tema. Revisa los permisos de la carpeta data.'), 503
 
 
-@app.context_processor
+@bp.app_context_processor
 def _initial_theme():
     if request.path != '/':
         return {}

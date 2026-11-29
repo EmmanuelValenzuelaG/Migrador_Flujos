@@ -35,3 +35,9 @@ node_modules/
 dist/
 build/
 .DS_Store
+
+# Iconos generados para empaquetado
+packaging/migrador.ico
+packaging/migrador.icns
+codex_last.txt
+codex_run.log

@@ -8,13 +8,18 @@ import zipfile
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, MagicMock, patch
 
-from migrador import app
+from app_fixture import app
 from migrador import auth, core, safety
-from migrador.permissions import _snapshot_prod_content
+from migrador.permission_metadata import _snapshot_prod_content
 from migrador.tableau import _boost_session_pool, _download_content, tb_connect
-from migrador.flows import patch_sqlproxy_rebind, patch_tflx
+from migrador.flow_connections import patch_sqlproxy_rebind
+from migrador.flows import patch_tflx
 from migrador.workbooks import _migrate_content
-from migrador import migration_routes as routes
+from migrador.routes import datasources as ds_routes
+from migrador import flow_migration
+from migrador.routes import scheduler as scheduler_routes
+from migrador.config import read_env, write_env
+from pathlib import Path
 from migrador.backups import backup_content
 from test_robustness import _Server, _Response, _Endpoint
 
@@ -40,7 +45,7 @@ class ProductionTests(unittest.TestCase):
         client = app.test_client()
         public = {'api_login', 'api_logout', 'api_me'}
         for rule in app.url_map.iter_rules():
-            if not rule.rule.startswith('/api/') or rule.endpoint in public:
+            if not rule.rule.startswith('/api/') or rule.endpoint.rsplit('.', 1)[-1] in public:
                 continue
             path = rule.rule.replace('<schedule_id>', 'demo')
             method = 'POST' if 'POST' in rule.methods else 'GET'
@@ -103,28 +108,28 @@ class ProductionTests(unittest.TestCase):
     def test_env_roundtrip_quotes_backslashes_hash(self):
         path = os.path.join(self.tmp.name, '.env')
         value = "a # b ' c \\ d ${UNCHANGED}"
-        with patch.object(auth, 'ENV_PATH', path):
-            auth._env_write({'TEST': value})
-            self.assertEqual(auth._env_values()['TEST'], value)
-        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        write_env(Path(path), {'TEST': value})
+        self.assertEqual(read_env(Path(path))['TEST'], value)
+        if os.name != "nt":
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
 
     def test_snapshot_never_selects_different_project(self):
         ep = Mock()
         other = NS(name='demo', project_id='elsewhere', id='other')
-        with patch('migrador.permissions.TSC.Pager', return_value=[other]):
+        with patch('migrador.permission_metadata.TSC.Pager', return_value=[other]):
             self.assertIsNone(_snapshot_prod_content(ep, 'demo', 'target')['item_id'])
         ep.populate_permissions.assert_not_called()
 
     def test_snapshot_permission_failure_stops_overwrite(self):
         ep = Mock(); item = NS(name='demo', project_id='target', id='old')
         ep.populate_permissions.side_effect = RuntimeError('no permissions')
-        with patch('migrador.permissions.TSC.Pager', return_value=[item]):
+        with patch('migrador.permission_metadata.TSC.Pager', return_value=[item]):
             with self.assertRaises(RuntimeError):
                 _snapshot_prod_content(ep, 'demo', 'target')
 
     def test_snapshot_ambiguity_rejected(self):
         ep = Mock(); item = NS(name='demo', project_id='target', id='old')
-        with patch('migrador.permissions.TSC.Pager', return_value=[item, item]):
+        with patch('migrador.permission_metadata.TSC.Pager', return_value=[item, item]):
             with self.assertRaises(ValueError):
                 _snapshot_prod_content(ep, 'demo', 'target')
 
@@ -203,22 +208,22 @@ class ProductionTests(unittest.TestCase):
         return {'id': 'source-id', 'dest_project': 'Production', 'dry_run': dry, 'note': 'test', 'viewers': []}
 
     def test_publication_requires_simulation(self):
-        with patch.object(routes, '_migrate_content') as migrate:
+        with patch.object(ds_routes, '_migrate_content') as migrate:
             r = self.client.post('/api/ds/migrate', json=self._migration(False))
             self.assertEqual(r.status_code, 409); migrate.assert_not_called()
 
     def test_simulation_token_bound_to_parameters_and_single_use(self):
-        with patch.object(routes, '_migrate_content', return_value={'ok': True, 'dry_run': True}):
+        with patch.object(ds_routes, '_migrate_content', return_value={'ok': True, 'dry_run': True}):
             token = self.client.post('/api/ds/migrate', json=self._migration()).json['simulation_token']
         data = {**self._migration(False), 'simulation_token': token}
-        with patch.object(routes, '_migrate_content', return_value={'ok': True}) as migrate:
+        with patch.object(ds_routes, '_migrate_content', return_value={'ok': True}) as migrate:
             self.assertEqual(self.client.post('/api/ds/migrate', json={**data, 'note': 'changed'}).status_code, 409)
             self.assertEqual(self.client.post('/api/ds/migrate', json=data).status_code, 200)
             self.assertEqual(self.client.post('/api/ds/migrate', json=data).status_code, 409)
             migrate.assert_called_once()
 
     def test_simulation_token_bound_to_user_and_endpoint(self):
-        with patch.object(routes, '_migrate_content', return_value={'ok': True, 'dry_run': True}):
+        with patch.object(ds_routes, '_migrate_content', return_value={'ok': True, 'dry_run': True}):
             token = self.client.post('/api/ds/migrate', json=self._migration()).json['simulation_token']
         data = {**self._migration(False), 'simulation_token': token}
         self.assertEqual(self.client.post('/api/wb/migrate', json=data).status_code, 409)
@@ -229,12 +234,12 @@ class ProductionTests(unittest.TestCase):
         data = self._migration(False)
         binding = {'uid': 1, 'path': '/api/ds/migrate', 'payload': safety._fingerprint(data),
                    'config': safety._fingerprint(core.CONFIG), 'nonce': 'old'}
-        with patch('itsdangerous.timed.TimestampSigner.get_timestamp', return_value=100):
+        with app.app_context(), patch('itsdangerous.timed.TimestampSigner.get_timestamp', return_value=100):
             token = safety._serializer().dumps(binding)
         self.assertEqual(self.client.post('/api/ds/migrate', json={**data, 'simulation_token': token}).status_code, 409)
 
     def test_config_change_invalidates_simulation(self):
-        with patch.object(routes, '_migrate_content', return_value={'ok': True, 'dry_run': True}):
+        with patch.object(ds_routes, '_migrate_content', return_value={'ok': True, 'dry_run': True}):
             token = self.client.post('/api/ds/migrate', json=self._migration()).json['simulation_token']
         with patch.dict(core.CONFIG, DEST_SERVER='https://changed.invalid'):
             r = self.client.post('/api/ds/migrate', json={**self._migration(False), 'simulation_token': token})
@@ -255,14 +260,14 @@ class ProductionTests(unittest.TestCase):
     def test_datasource_dry_run_reads_and_validates_without_publication(self):
         source = Mock(); source.datasources.get_by_id.return_value = NS(name='Example')
         dest = Mock()
-        with patch('migrador.workbooks.ensure_source_connected', return_value=source), patch('migrador.workbooks._server_conn', return_value=dest), patch('migrador.workbooks._download_content', return_value=self.package) as download, patch('migrador.workbooks.patch_package_hosts', return_value=('patched.tdsx', 2)), patch('migrador.workbooks.find_project', return_value=NS(id='p', name='P')), patch('migrador.workbooks._snapshot_prod_content', return_value={'item_id': None}):
+        with patch('migrador.workbooks.ensure_source_connected', return_value=source), patch('migrador.workbooks.tableau_client', return_value=dest), patch('migrador.workbooks._download_content', return_value=self.package) as download, patch('migrador.workbooks.patch_package_hosts', return_value=('patched.tdsx', 2)), patch('migrador.workbooks.find_project', return_value=NS(id='p', name='P')), patch('migrador.workbooks._snapshot_prod_content', return_value={'item_id': None}):
             result = _migrate_content('ds', 'source', 'P', True)
             self.assertTrue(result['dry_run']); download.assert_called_once(); dest.datasources.publish.assert_not_called()
 
     def test_backup_failure_prevents_datasource_publish(self):
         source = Mock(); source.datasources.get_by_id.return_value = NS(name='Example')
         dest = Mock()
-        with patch('migrador.workbooks.ensure_source_connected', return_value=source), patch('migrador.workbooks._server_conn', return_value=dest), patch('migrador.workbooks._download_content', return_value=self.package), patch('migrador.workbooks.patch_package_hosts', return_value=('patched.tdsx', 2)), patch('migrador.workbooks.find_project', return_value=NS(id='p', name='P')), patch('migrador.workbooks._snapshot_prod_content', return_value={'item_id': 'old'}), patch('migrador.backups.backup_content', side_effect=OSError('disk full')):
+        with patch('migrador.workbooks.ensure_source_connected', return_value=source), patch('migrador.workbooks.tableau_client', return_value=dest), patch('migrador.workbooks._download_content', return_value=self.package), patch('migrador.workbooks.patch_package_hosts', return_value=('patched.tdsx', 2)), patch('migrador.workbooks.find_project', return_value=NS(id='p', name='P')), patch('migrador.workbooks._snapshot_prod_content', return_value={'item_id': 'old'}), patch('migrador.backups.backup_content', side_effect=OSError('disk full')):
             with self.assertRaises(OSError): _migrate_content('ds', 'source', 'P', False)
             dest.datasources.publish.assert_not_called()
 
@@ -290,7 +295,7 @@ class ProductionTests(unittest.TestCase):
         with open(path, 'w') as handle: handle.write('<workbook><datasource caption="Missing"><repository-location id="old"/></datasource></workbook>')
         source = Mock(); source.workbooks.get_by_id.return_value = NS(name='Book')
         dest = Mock()
-        with patch('migrador.workbooks.ensure_source_connected', return_value=source), patch('migrador.workbooks._server_conn', return_value=dest), patch('migrador.workbooks._download_content', return_value=path), patch('migrador.workbooks.find_project', return_value=NS(id='p', name='P')), patch('migrador.workbooks._snapshot_prod_content', return_value={'item_id': None}), patch('migrador.workbooks._dest_ds_full', return_value=[]), patch('migrador.workbooks.TSC.Pager', return_value=[]):
+        with patch('migrador.workbooks.ensure_source_connected', return_value=source), patch('migrador.workbooks.tableau_client', return_value=dest), patch('migrador.workbooks._download_content', return_value=path), patch('migrador.workbooks.find_project', return_value=NS(id='p', name='P')), patch('migrador.workbooks._snapshot_prod_content', return_value={'item_id': None}), patch('migrador.workbooks._dest_ds_full', return_value=[]), patch('migrador.workbooks.TSC.Pager', return_value=[]):
             with self.assertRaises(ValueError): _migrate_content('wb', 'source', 'P', False)
             dest.workbooks.publish.assert_not_called(); dest.datasources.publish.assert_not_called()
 
@@ -300,7 +305,7 @@ class ProductionTests(unittest.TestCase):
             package.writestr('flow', json.dumps({'nodes': {'x': {'baseType': 'output', 'projectName': 'A', 'projectLuid': 'old'}}}))
         server = Mock(); server.version = '3.25'
         flow = NS(id='flow-id', name='Sample')
-        with patch.dict(core.state, flows=[flow]), patch.object(routes, 'ensure_source_connected', return_value=server), patch.object(routes, '_server_conn', return_value=server), patch.object(routes, 'find_project', return_value=NS(id='new', name='P')), patch.object(routes, '_download_flow', return_value=path), patch.object(routes, '_dest_ds_full', return_value=[]), patch.object(routes, '_snapshot_prod_content', return_value={'item_id': None}):
+        with patch.dict(core.state, flows=[flow]), patch.object(flow_migration, 'ensure_source_connected', return_value=server), patch.object(flow_migration, 'tableau_client', return_value=server), patch.object(flow_migration, 'find_project', return_value=NS(id='new', name='P')), patch.object(flow_migration, '_download_flow', return_value=path), patch.object(flow_migration, '_dest_ds_full', return_value=[]), patch.object(flow_migration, '_snapshot_prod_content', return_value={'item_id': None}):
             response = self.client.post('/api/migrate', json={'flow': 'Sample', 'dest_project': 'P', 'output_project': 'P', 'dry_run': True})
             self.assertEqual(response.status_code, 200, response.json)
             self.assertEqual(response.json['output_count'], 1)
@@ -308,7 +313,7 @@ class ProductionTests(unittest.TestCase):
             server.flows.publish.assert_not_called()
 
     def test_description_serializes_as_valid_xml(self):
-        from migrador.permissions import _set_description_rest
+        from migrador.permission_metadata import _set_description_rest
         endpoint = Mock(); endpoint.baseurl = 'https://example.invalid/workbooks'
         _set_description_rest(endpoint, 'id', 'A & B < C')
         import xml.etree.ElementTree as ET
@@ -316,7 +321,7 @@ class ProductionTests(unittest.TestCase):
 
     def test_scheduler_weekly_creates_valid_interval(self):
         server = Mock(); server.schedules.create.return_value = NS(id='id', name='Weekly', state='Active', schedule_type='Flow')
-        with patch.object(routes, 'sched_ensure', return_value=server):
+        with patch.object(scheduler_routes, 'sched_ensure', return_value=server):
             r = self.client.post('/api/sched/create', json={'name': 'Weekly', 'frequency': 'Weekly', 'days': ['Monday', 'Friday']})
             self.assertEqual(r.status_code, 200, r.json)
             server.schedules.create.assert_called_once()

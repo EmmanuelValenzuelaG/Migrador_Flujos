@@ -1,60 +1,23 @@
-"""Módulo scheduler del Migrador de Flujos (generado desde flow_app.py)."""
-import os, re, sys, json, copy, shutil, tempfile, zipfile, socket
-import webbrowser, threading, logging
-import xml.etree.ElementTree as ET
-from defusedxml.ElementTree import fromstring as safe_fromstring, parse as safe_parse
-from datetime import datetime
-from logging.handlers import RotatingFileHandler
-try:
-    from dotenv import load_dotenv
-except Exception:
-    pass
-try:
-    from flask import Flask, render_template, jsonify, request, session, redirect
-except Exception:
-    pass
-try:
-    import tableauserverclient as TSC
-except Exception:
-    pass
-try:
-    import requests as http_requests
-except Exception:
-    pass
-try:
-    import msal  # Microsoft Authentication Library (OneDrive/SharePoint vía Graph)
-except Exception:
-    pass
-import secrets, functools
-import oracledb, bcrypt
-from .core import (CONFIG)
-from .tableau import (_server_conn, tb_disconnect)
+"""Operaciones de programación de Tableau."""
+from urllib.parse import quote
+from xml.etree import ElementTree as ET
 
-sched_state = {"server": None, "connected": False}
+from .cache import SharedState
+from .core import CONFIG
+from .tableau import TableauClient, TableauContentDownloadError, tableau_client
+
+sched_state = SharedState({"connected": False})
+
 
 def sched_connect():
-    if sched_state["server"]:
-        try:
-            tb_disconnect(sched_state["server"])
-        except Exception:
-            pass
-    s = _server_conn("dest")
-    sched_state["server"] = s
+    client = tableau_client("dest")
     sched_state["connected"] = True
-    return s
+    return client
+
 
 def sched_ensure():
-    if not sched_state["server"]:
-        return sched_connect()
-    try:
-        sched_state["server"].server_info.get()
-        return sched_state["server"]
-    except Exception:
-        try:
-            tb_disconnect(sched_state["server"])
-        except Exception:
-            pass
-        return sched_connect()
+    return sched_connect()
+
 
 def _schedule_to_dict(s):
     return {
@@ -81,51 +44,30 @@ def _ds_to_dict(d):
         "updated_at": str(getattr(d, "updated_at", "")),
     }
 
+def _assign(server, schedule_id, kind, content_id):
+    if isinstance(server, TableauClient):
+        return server.call(lambda raw: _assign(raw, schedule_id, kind, content_id), retry=False)
+    collection = "flows" if kind == "flow" else "extracts"
+    url = (f"{CONFIG['DEST_SERVER']}/api/{server.version}/sites/{server.site_id}"
+           f"/schedules/{quote(schedule_id, safe='')}/{collection}")
+    root = ET.Element("tsRequest")
+    ET.SubElement(root, kind, id=content_id)
+    headers = {"X-Tableau-Auth": server.auth_token, "Content-Type": "application/xml",
+               "Accept": "application/json"}
+    response = server.session.put(url, data=ET.tostring(root).decode(), headers=headers,
+                                  timeout=(15, 300), verify=server.session.verify)
+    if response.status_code not in (200, 201):
+        raise TableauContentDownloadError(response.status_code, url)
+    return response
+
+
 def _assign_flow_to_schedule(server, schedule_id, flow_id):
-    url = (
-        f"{CONFIG['DEST_SERVER']}/api/{server.version}"
-        f"/sites/{server.site_id}/schedules/{schedule_id}/flows"
-    )
-    xml = f'<tsRequest><flow id="{flow_id}"/></tsRequest>'
-    h = {
-        "X-Tableau-Auth": server.auth_token,
-        "Content-Type": "application/xml",
-        "Accept": "application/json",
-    }
-    r = server.session.put(url, data=xml, headers=h, timeout=(15, 300), verify=server.session.verify)
-    if r.status_code not in (200, 201):
-        raise Exception(f"{r.status_code}: {r.text[:300]}")
-    return r
+    return _assign(server, schedule_id, "flow", flow_id)
+
 
 def _assign_ds_to_schedule(server, schedule_id, datasource_id):
-    url = (
-        f"{CONFIG['DEST_SERVER']}/api/{server.version}"
-        f"/sites/{server.site_id}/schedules/{schedule_id}/extracts"
-    )
-    xml = f'<tsRequest><datasource id="{datasource_id}"/></tsRequest>'
-    h = {
-        "X-Tableau-Auth": server.auth_token,
-        "Content-Type": "application/xml",
-        "Accept": "application/json",
-    }
-    r = server.session.put(url, data=xml, headers=h, timeout=(15, 300), verify=server.session.verify)
-    if r.status_code not in (200, 201):
-        raise Exception(f"{r.status_code}: {r.text[:300]}")
-    return r
+    return _assign(server, schedule_id, "datasource", datasource_id)
+
 
 def _assign_wb_to_schedule(server, schedule_id, workbook_id):
-    url = (
-        f"{CONFIG['DEST_SERVER']}/api/{server.version}"
-        f"/sites/{server.site_id}/schedules/{schedule_id}/extracts"
-    )
-    xml = f'<tsRequest><workbook id="{workbook_id}"/></tsRequest>'
-    h = {
-        "X-Tableau-Auth": server.auth_token,
-        "Content-Type": "application/xml",
-        "Accept": "application/json",
-    }
-    r = server.session.put(url, data=xml, headers=h, timeout=(15, 300), verify=server.session.verify)
-    if r.status_code not in (200, 201):
-        raise Exception(f"{r.status_code}: {r.text[:300]}")
-    return r
-
+    return _assign(server, schedule_id, "workbook", workbook_id)

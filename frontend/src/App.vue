@@ -29,7 +29,7 @@ async function changeTheme(value) {
   } catch (error) {
     applyTheme(previous)
     if (error.status === 404) themeUnavailable.value = true
-    themeStatus.value = error.status === 404 ? 'El servidor no tiene habilitados los temas. Cierra la instancia anterior y aplica la reparación.' : 'No se pudo guardar el tema. Se mantuvo la preferencia anterior.'
+    themeStatus.value = error.status === 404 ? 'El servidor no tiene habilitados los temas. Cierra la instancia anterior y abre la versión actual del migrador.' : 'No se pudo guardar el tema. Se mantuvo la preferencia anterior.'
     addLog({ message: `${themeStatus.value} ${error.message}`, type: 'error' })
   } finally { themeSaving.value = false }
 }

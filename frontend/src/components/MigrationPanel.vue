@@ -6,6 +6,7 @@ import { api } from '../api.js'
 
 const props = defineProps({ kind: { type: String, required: true }, items: { type: Array, default: () => [] }, projects: { type: Array, default: () => [] }, users: { type: Array, default: () => [] }, loading: Boolean })
 const emit = defineEmits(['log', 'refresh'])
+const lastBackup = ref(null)
 const selected = ref(''); const project = ref(''); const outputProject = ref(''); const viewers = ref([]); const note = ref('')
 const snapshot = ref(null); const deps = ref([]); const allDs = ref([]); const rebind = ref({}); const busy = ref(false); const preview = ref(null)
 const inspecting = ref(false); const inspectionOk = ref(false); let selectionGeneration = 0
@@ -111,14 +112,22 @@ async function run(dry) {
     const result = await api(path, { ...payload(dry), ...(dry ? {} : { simulation_token: preview.value.simulation_token }) }, { timeout: 600000 })
     ;(result.logs || []).forEach(x => log(x.msg, x.type === 'success' ? 'success' : x.type || 'info'))
     if (dry) { preview.value = result; log(`Simulación correcta: ${selectedName.value}`, 'success') }
-    else { log(`${result.state === 'COMPLETED_WITH_WARNINGS' ? 'Publicado con advertencias' : 'Publicado correctamente'}: ${result.name || result.flow || selectedName.value}`, result.state === 'COMPLETED_WITH_WARNINGS' ? 'warning' : 'success'); reset(); emit('refresh', props.kind) }
+    else { lastBackup.value = window.pywebview?.api?.open_path ? result.backup_path : null; log(`${result.state === 'COMPLETED_WITH_WARNINGS' ? 'Publicado con advertencias' : 'Publicado correctamente'}: ${result.name || result.flow || selectedName.value}`, result.state === 'COMPLETED_WITH_WARNINGS' ? 'warning' : 'success'); reset(); emit('refresh', props.kind) }
   } catch (e) { log(`${e.kind || 'ERROR'}: ${e.message}`, 'error') }
   finally { busy.value = false }
+}
+async function revealBackup() {
+  try {
+    if (!(await window.pywebview.api.open_path(lastBackup.value))) {
+      log('No se encontró el respaldo local.', 'warning')
+    }
+  } catch { log('No se pudo abrir la carpeta del respaldo.', 'warning') }
 }
 </script>
 
 <template>
   <section class="module-page">
+    <button v-if="lastBackup" class="secondary-btn" @click="revealBackup">Abrir respaldo de la última publicación</button>
     <header class="page-heading"><div class="heading-icon"><component :is="icon" :size="22"/></div><div><span class="eyebrow">Test <ArrowRight :size="12"/> Producción</span><h1>{{ title }}</h1><p>Selecciona, valida, simula y publica con trazabilidad.</p></div><button class="secondary-btn refresh" @click="$emit('refresh', kind)"><RefreshCw :size="16"/> Actualizar</button></header>
     <div class="workflow-rail" aria-label="Etapas de publicación">
       <div :class="{complete:!!selected}"><span>01</span><p><strong>Selecciona el contenido</strong><small>Origen y carpetas de destino</small></p><CheckCircle2 v-if="selected" :size="17"/></div>

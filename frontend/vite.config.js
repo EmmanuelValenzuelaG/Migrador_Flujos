@@ -13,6 +13,10 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: { '/api': 'http://localhost:55480', '/login': 'http://localhost:55480' },
+    proxy: {
+      '/api': 'http://127.0.0.1:55480',
+      '/login': 'http://127.0.0.1:55480',
+      '/static/brand': 'http://127.0.0.1:55480',
+    },
   },
 })
