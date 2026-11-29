@@ -8,7 +8,7 @@ Contenido del ZIP resultante (dist/MigradorDeFlujos-<versión>-Windows.zip):
   payload/Desinstalar.cmd, migrador.ico
 
 Uso:  python3 scripts/build_windows_portable.py
-Requiere uv (para resolver y descargar las ruedas win_amd64) y npm (para compilar la interfaz).
+Requiere uv (ruedas win_amd64), npm (interfaz) y makensis (brew install makensis) para los .exe.\nGenera también dist/MigradorDeFlujos-Setup-<versión>.exe (instalador por usuario, sin administrador).
 """
 from __future__ import annotations
 
@@ -114,6 +114,15 @@ def main():
     (payload / "VERSION.txt").write_text(app_version + "\n", encoding="ascii")
 
     DIST.mkdir(exist_ok=True)
+    nsis = ROOT / "packaging" / "windows"
+    icon = ROOT / "packaging" / "migrador.ico"
+    run("makensis", "-V2", f"-DVERSION={app_version}", f"-DICON={icon}",
+        f"-DOUTFILE={payload / 'Migrador de Flujos.exe'}", nsis / "launcher.nsi")
+    setup = DIST / f"MigradorDeFlujos-Setup-{app_version}.exe"
+    setup.unlink(missing_ok=True)
+    run("makensis", "-V2", f"-DVERSION={app_version}", f"-DPAYLOAD={payload}", f"-DOUTFILE={setup}",
+        nsis / "setup.nsi")
+    print(f"Listo: {setup} ({setup.stat().st_size / 1_048_576:.1f} MB)")
     folder = f"MigradorDeFlujos-{app_version}-Windows"
     output = DIST / f"{folder}.zip"
     output.unlink(missing_ok=True)
