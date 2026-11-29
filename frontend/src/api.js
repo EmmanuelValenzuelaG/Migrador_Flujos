@@ -32,7 +32,7 @@ export async function api(path, body, { signal, dedupe = false, timeout = 300000
         throw new ApiError('La sesión expiró. Inicia sesión nuevamente.', 401, { error_kind: 'AUTH_ERROR' })
       }
       if (response.status === 404 && path === '/api/preferences') {
-        throw new ApiError('El servidor activo no tiene habilitados los temas. Cierra la instancia anterior y abre la versión actual del migrador.', 404, { error_kind: 'INSTALLATION_ERROR' })
+        throw new ApiError('Hay una versión anterior del migrador abierta y no guarda temas. Ciérrala y vuelve a abrir esta versión.', 404, { error_kind: 'INSTALLATION_ERROR' })
       }
       const text = await response.text()
       let data = {}

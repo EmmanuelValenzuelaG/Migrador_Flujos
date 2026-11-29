@@ -47,12 +47,12 @@ test('flujo completo de simulación y publicación; no promueve acceso por grupo
   const errors=[];page.on('pageerror',e=>errors.push(e.message));await mockAPIs(page);await page.goto(appURL);await selectFlow(page)
   const simulate=page.waitForRequest(r=>r.url().endsWith('/api/migrate'))
   await page.getByRole('button',{name:'Simular',exact:true}).click();expect((await simulate).postDataJSON().viewers).toEqual([])
-  const publish=page.getByRole('button',{name:'Traspasar a Producción'});await expect(publish).toBeEnabled();await publish.scrollIntoViewIfNeeded();await page.screenshot({path:'../../ui-pf-desktop-flow.png'})
+  const publish=page.getByRole('button',{name:'Publicar en Producción'});await expect(publish).toBeEnabled();await publish.scrollIntoViewIfNeeded();await page.screenshot({path:'../../ui-pf-desktop-flow.png'})
   page.on('dialog',d=>d.accept());const request=page.waitForRequest(r=>r.url().endsWith('/api/migrate')&&!r.postDataJSON().dry_run)
   await publish.click();expect((await request).postDataJSON().simulation_token).toBe('test-token');await expect(page.getByRole('button',{name:'Seleccionar flujo…'})).toBeVisible();expect(errors).toEqual([])
 })
 test('cambiar una nota exige simular nuevamente',async({page})=>{
-  await mockAPIs(page);await page.goto(appURL);await selectFlow(page);await page.getByRole('button',{name:'Simular',exact:true}).click();const publish=page.getByRole('button',{name:'Traspasar a Producción'});await expect(publish).toBeEnabled();await page.getByPlaceholder('Motivo del paso a producción…').fill('Cambio posterior');await expect(publish).toBeDisabled()
+  await mockAPIs(page);await page.goto(appURL);await selectFlow(page);await page.getByRole('button',{name:'Simular',exact:true}).click();const publish=page.getByRole('button',{name:'Publicar en Producción'});await expect(publish).toBeEnabled();await page.getByPlaceholder('Motivo del cambio…').fill('Cambio posterior');await expect(publish).toBeDisabled()
 })
 test('una inspección fallida bloquea simular y publicar',async({page})=>{
   await mockAPIs(page,{failInspection:true});await page.goto(appURL);await choose(page,'Seleccionar flujo…','Flujo A');await choose(page,'Elegir carpeta…','Producción');await choose(page,'Elegir carpeta…','Salidas');await expect(page.getByRole('button',{name:'Simular',exact:true})).toBeDisabled();await expect(page.getByRole('alert')).toContainText('No se pudo validar')
@@ -61,7 +61,7 @@ test('respuestas antiguas no sustituyen la selección nueva',async({page})=>{
   await mockAPIs(page,{permissionsDelay:450});await page.goto(appURL);await choose(page,'Seleccionar flujo…','Flujo A');await page.getByRole('button',{name:'Flujo A',exact:true}).click();await page.getByRole('option',{name:'Flujo B',exact:true}).click();await expect(page.locator('.description-preview').first()).toContainText('Descripción de Flujo B');await page.waitForTimeout(500);await expect(page.locator('.description-preview').first()).toContainText('Descripción de Flujo B')
 })
 test('usuario sin roles no recibe panel de migración',async({page})=>{
-  await mockAPIs(page,{user:{username:'Sin roles',is_admin:false,perms:[]}});await page.goto(appURL);await expect(page.getByRole('heading',{name:'Sin módulos autorizados'})).toBeVisible();await expect(page.getByRole('button',{name:'Traspasar a Producción'})).toHaveCount(0)
+  await mockAPIs(page,{user:{username:'Sin roles',is_admin:false,perms:[]}});await page.goto(appURL);await expect(page.getByRole('heading',{name:'Sin módulos autorizados'})).toBeVisible();await expect(page.getByRole('button',{name:'Publicar en Producción'})).toHaveCount(0)
 })
 test('copiar solo grupos aplica aunque no haya permisos directos nuevos',async({page})=>{
   await mockAPIs(page,{onlyGroups:true});await page.goto(appURL);await page.getByRole('button',{name:'Copiar permisos',exact:true}).click();await choose(page,'Buscar usuario origen…','Origen');await choose(page,'Seleccionar destinos…','Destino');await page.keyboard.press('Escape');await page.getByRole('button',{name:'Previsualizar copia'}).click();const apply=page.getByRole('button',{name:'Aplicar permisos',exact:true});await expect(apply).toBeEnabled();page.on('dialog',d=>d.accept());const request=page.waitForRequest(r=>r.url().endsWith('/api/perm/apply'));await apply.click();expect((await request).postDataJSON().copy_groups).toBe(true)
@@ -81,7 +81,7 @@ test('identidad PF local, consola desplegable y navegación responsive',async({p
   await expect(page.getByRole('img',{name:'PF Alimentos'}).filter({visible:true}).first()).toBeVisible();
   await expect.poll(()=>page.locator('.brand-logo img').evaluate(x=>x.complete&&x.naturalWidth>0)).toBe(true);
   await page.getByRole('button',{name:'Simular',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Traspasar a Producción'})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'Publicar en Producción'})).toBeEnabled();
   await page.evaluate(()=>document.fonts.ready); await page.evaluate(()=>window.scrollTo(0,0)); await page.screenshot({path:'../../ui-pf-desktop.png',fullPage:true});
   const activity=page.getByRole('button',{name:/Actividad/}); await expect(activity).toHaveAttribute('aria-expanded','false');
   await activity.click(); await expect(activity).toHaveAttribute('aria-expanded','true'); await expect(page.locator('#console')).toBeVisible();
@@ -104,7 +104,7 @@ test('tema oscuro guardado y recuperado al recargar',async({page})=>{
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
   await expect(dark).toBeEnabled(); expect(store.get(1)).toBe('dark');
   await page.reload(); await expect(page.getByRole('button',{name:'Tema oscuro',exact:true})).toHaveAttribute('aria-pressed','true');
-  await selectFlow(page);await page.getByRole('button',{name:'Simular',exact:true}).click();await expect(page.getByRole('button',{name:'Traspasar a Producción'})).toBeEnabled();
+  await selectFlow(page);await page.getByRole('button',{name:'Simular',exact:true}).click();await expect(page.getByRole('button',{name:'Publicar en Producción'})).toBeEnabled();
   await page.evaluate(()=>document.fonts.ready);await page.evaluate(()=>window.scrollTo(0,0));
   await page.screenshot({path:'../../theme-dark-desktop.png',fullPage:true});
   await page.getByRole('button',{name:'Tema claro',exact:true}).click();

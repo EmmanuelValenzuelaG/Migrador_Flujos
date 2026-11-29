@@ -36,13 +36,13 @@ async function pickFolder(key) {
 }
 async function save() {
   if (!dirty.value || saving.value) return
-  if (!confirm('¿Guardar la configuración y reiniciar las conexiones de Tableau y Oracle?')) return
+  if (!confirm('¿Guardar la configuración? Se reiniciarán las conexiones con Tableau y Oracle.')) return
   saving.value = true
   try {
     const changed = Object.fromEntries(Object.entries(values.value).filter(([k,v]) => original.value[k] !== v))
     const result = await api('/api/admin/env/save', { vars: changed })
     await load()
-    log(`Configuración actualizada: ${result.count} variable(s). Las conexiones se renovarán automáticamente.`, 'success')
+    log(`Configuración guardada (${result.count} campo(s)). Las conexiones se renuevan solas.`, 'success')
     emit('saved')
   } catch (error) { log(error.message, 'error') }
   finally { saving.value = false }
@@ -57,20 +57,20 @@ onUnmounted(() => window.removeEventListener('pywebviewready', detectBridge))
 
 <template>
   <section class="module-page">
-    <header class="page-heading"><div class="heading-icon"><Settings :size="22"/></div><div><span class="eyebrow">Solo administradores</span><h1>Configuración del sistema</h1><p>Credenciales y parámetros de los servicios internos.</p></div><button class="secondary-btn refresh" :disabled="loading" @click="load"><RefreshCw :size="16"/> Recargar</button></header>
-    <div class="config-warning"><AlertTriangle :size="18"/><div><strong>Información confidencial</strong><p>Las credenciales se guardan en el almacén seguro del sistema. Para reemplazarlas, ingresa un valor nuevo.</p></div></div>
+    <header class="page-heading"><div class="heading-icon"><Settings :size="22"/></div><div><span class="eyebrow">Solo administradores</span><h1>Configuración del sistema</h1><p>Conexión con Tableau, Oracle y Microsoft.</p></div><button class="secondary-btn refresh" :disabled="loading" @click="load"><RefreshCw :size="16"/> Recargar</button></header>
+    <div class="config-warning"><AlertTriangle :size="18"/><div><strong>Información confidencial</strong><p>Las claves y los PAT se guardan en el almacén seguro del sistema y nunca se muestran. Para cambiar uno, escribe el valor nuevo.</p></div></div>
     <div v-if="loading" class="panel loading-row admin-loading"><span class="spinner"></span> Cargando configuración…</div>
     <div v-else class="config-grid">
-      <article v-for="group in schema" :key="group.group" class="panel config-card"><header><h2>{{ group.group }}</h2><span>{{ group.fields.length }} variables</span></header><div class="config-fields"><label v-for="field in group.fields" :key="field[0]"><span>{{ field[1] }}</span><div class="secret-input">
+      <article v-for="group in schema" :key="group.group" class="panel config-card"><header><h2>{{ group.group }}</h2><span>{{ group.fields.length }} campos</span></header><div class="config-fields"><label v-for="field in group.fields" :key="field[0]"><span>{{ field[1] }}</span><div class="secret-input">
           <input v-model="values[field[0]]" :type="field[2] ? 'password' : 'text'"
                  :autocomplete="field[2] ? 'new-password' : 'off'"
-                 :placeholder="field[2] ? (configured[field[0]] ? 'Reemplazar credencial' : 'Ingresar credencial') : ''">
+                 :placeholder="field[2] ? (configured[field[0]] ? 'Escribe para reemplazar' : 'Sin configurar') : ''">
           <button v-if="field[0] === 'TNS_ADMIN' && native?.pick_folder" type="button"
                   title="Elegir carpeta" @click="pickFolder(field[0])"><FolderOpen :size="16"/></button>
         </div>
-        <small v-if="field[2]">{{ configured[field[0]] ? 'Configurado: sí' : 'Configurado: no' }}</small>
+        <small v-if="field[2]">{{ configured[field[0]] ? 'Guardado en el almacén seguro' : 'Falta configurar' }}</small>
         <small v-else>{{ field[0] }}</small></label></div></article>
     </div>
-    <footer class="config-footer"><div><strong>{{ dirty ? 'Hay cambios sin guardar' : 'Configuración sincronizada' }}</strong><span>{{ path }}</span></div><button class="primary-btn" :disabled="!dirty || saving" @click="save"><span v-if="saving" class="spinner light"></span><Save v-else :size="16"/> Guardar configuración</button></footer>
+    <footer class="config-footer"><div><strong>{{ dirty ? 'Hay cambios sin guardar' : 'Sin cambios pendientes' }}</strong><span>{{ path }}</span></div><button class="primary-btn" :disabled="!dirty || saving" @click="save"><span v-if="saving" class="spinner light"></span><Save v-else :size="16"/> Guardar configuración</button></footer>
   </section>
 </template>

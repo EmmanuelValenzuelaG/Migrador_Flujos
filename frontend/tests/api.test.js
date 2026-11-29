@@ -36,7 +36,7 @@ test('error HTTP no JSON se reporta sin perder estado',async()=>{
 
 test('ruta de preferencias ausente indica revisar la versión sin mostrar HTML',async()=>{
   globalThis.fetch=async()=>new Response('<!doctype html><h1>Not Found</h1>',{status:404})
-  await assert.rejects(api('/api/preferences'),e=>e.status===404&&e.kind==='INSTALLATION_ERROR'&&!e.message.includes('<')&&e.message.includes('instancia anterior'))
+  await assert.rejects(api('/api/preferences'),e=>e.status===404&&e.kind==='INSTALLATION_ERROR'&&!e.message.includes('<')&&e.message.includes('versión anterior'))
 })
 test('página HTML de error no se imprime como mensaje de aplicación',async()=>{
   globalThis.fetch=async()=>new Response('<!doctype html><h1>Server Error</h1>',{status:502})

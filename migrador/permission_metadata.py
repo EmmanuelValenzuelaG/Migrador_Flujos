@@ -100,7 +100,8 @@ def _apply_prod_extras(dest, endpoint, item, note, viewer_ids, snapshot=None):
             _set_description_rest(endpoint, item.id, nueva)
             msgs.append(("success", "Nota registrada en la bitácora (descripción) de Tableau."))
         except Exception as e:
-            msgs.append(("warning", f"No se pudo guardar la descripción: {e}"))
+            _tech_log(action="set_description", rid=item.id, result="error", detail=classify_tableau_error(e)["summary"])
+            msgs.append(("warning", "No se pudo actualizar la descripción en Tableau. El contenido sí se publicó."))
     # ── Permisos de visualización (capacidad Ver = Read) ──
     if viewer_ids:
         try:
@@ -133,6 +134,7 @@ def _apply_prod_extras(dest, endpoint, item, note, viewer_ids, snapshot=None):
             if omitted:
                 msgs.append(("info", f"{omitted} permiso(s) de visualización ya existían y se conservaron."))
         except Exception as e:
-            msgs.append(("warning", f"No se pudieron asignar permisos de visualización: {e}"))
+            _tech_log(action="grant_view", rid=item.id, result="error", detail=classify_tableau_error(e)["summary"])
+            msgs.append(("warning", "No se pudieron dar los accesos de visualización. El contenido sí se publicó."))
     return msgs
 

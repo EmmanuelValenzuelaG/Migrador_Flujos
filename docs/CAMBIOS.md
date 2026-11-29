@@ -9,6 +9,7 @@
 - Si falla la publicación de una fuente, se devuelve un error claro junto con la ruta del respaldo (igual que en los libros).
 - Al reescribir el XML de un libro se conserva el prefijo `user:` de Tableau.
 - Se quitaron los permisos por filtro (metadata informativa sin efecto en Tableau).
+- Textos revisados en todas las pantallas: pasos numerados en orden, sin códigos técnicos en los mensajes, «Publicar en Producción», configuración con nombres claros y mensajes de error que dicen qué hacer.
 
 ## 6.0.0
 

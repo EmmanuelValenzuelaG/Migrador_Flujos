@@ -12,43 +12,43 @@ from .logging_setup import SECRET_FIELDS, logger, remember_secret
 ENV_SCHEMA = [
     {"group": "Tableau — Origen (Test)", "fields": [
         ["SOURCE_SERVER", "Servidor (URL)", False],
-        ["SOURCE_SITE", "Site", False],
-        ["SOURCE_PAT_NAME", "PAT — nombre", False],
-        ["SOURCE_PAT_VALUE", "PAT — valor", True],
+        ["SOURCE_SITE", "Sitio (vacío: sitio predeterminado)", False],
+        ["SOURCE_PAT_NAME", "Nombre del PAT", False],
+        ["SOURCE_PAT_VALUE", "Secreto del PAT", True],
     ]},
     {"group": "Tableau — Destino (Producción)", "fields": [
         ["DEST_SERVER", "Servidor (URL)", False],
-        ["DEST_SITE", "Site", False],
-        ["DEST_PAT_NAME", "PAT — nombre", False],
-        ["DEST_PAT_VALUE", "PAT — valor", True],
+        ["DEST_SITE", "Sitio (vacío: sitio predeterminado)", False],
+        ["DEST_PAT_NAME", "Nombre del PAT", False],
+        ["DEST_PAT_VALUE", "Secreto del PAT", True],
     ]},
-    {"group": "TLS y Microsoft Graph", "fields": [
-        ["TABLEAU_CA_BUNDLE", "Archivo PEM de CA corporativa (vacío: confianza del sistema)", False],
-        ["GRAPH_CLIENT_ID", "Microsoft Graph Client ID", False],
-        ["GRAPH_TENANT_ID", "Microsoft Graph Tenant ID", False],
+    {"group": "Certificados y Microsoft (OneDrive)", "fields": [
+        ["TABLEAU_CA_BUNDLE", "Certificado de la CA corporativa, .pem (vacío: usa el del sistema)", False],
+        ["GRAPH_CLIENT_ID", "ID de la aplicación (Client ID)", False],
+        ["GRAPH_TENANT_ID", "ID del inquilino (Tenant ID)", False],
     ]},
-    {"group": "Proyectos y hosts", "fields": [
-        ["DEST_PROJECT", "Proyecto del flujo", False],
-        ["OUTPUT_PROJECT", "Proyecto de salidas", False],
-        ["SOURCE_HOST", "Host origen (remapeo)", False],
-        ["DEST_HOST", "Host destino (remapeo)", False],
-        ["DB_SOURCE_HOST", "Host BD origen", False],
-        ["DB_DEST_HOST", "Host BD destino", False],
-        ["MIN_API_VERSION", "Versión mínima de API", False],
+    {"group": "Carpetas y servidores", "fields": [
+        ["DEST_PROJECT", "Carpeta predeterminada de los flujos", False],
+        ["OUTPUT_PROJECT", "Carpeta predeterminada de las salidas", False],
+        ["SOURCE_HOST", "Servidor Tableau de Test (se reemplaza)", False],
+        ["DEST_HOST", "Servidor Tableau de Producción (reemplazo)", False],
+        ["DB_SOURCE_HOST", "Servidor de base de datos de Test (se reemplaza)", False],
+        ["DB_DEST_HOST", "Servidor de base de datos de Producción (reemplazo)", False],
+        ["MIN_API_VERSION", "Versión mínima de la API de Tableau", False],
     ]},
-    {"group": "Oracle (autenticación)", "fields": [
+    {"group": "Oracle (inicio de sesión)", "fields": [
         ["ORA_TNS_ALIAS", "Conexión (host:puerto/servicio o alias)", False],
         ["ORA_USER", "Usuario", False],
         ["ORA_PASSWORD", "Clave", True],
-        ["TNS_ADMIN", "TNS_ADMIN (carpeta tnsnames, opcional)", False],
-        ["ORACLE_LOGIN_FIELD", "Campo de login (NAME / EMAIL)", False],
+        ["TNS_ADMIN", "Carpeta de tnsnames.ora (opcional)", False],
+        ["ORACLE_LOGIN_FIELD", "Ingresar con (NAME: usuario, EMAIL: correo)", False],
     ]},
-    {"group": "Roles ↔ módulos", "fields": [
-        ["ROLE_ADMIN", "Rol admin total", False],
-        ["ROLE_MIGRACION", "Rol migración de flujos", False],
-        ["ROLE_FUENTES", "Rol fuentes de datos", False],
-        ["ROLE_LIBROS", "Rol libros", False],
-        ["ORACLE_ADMIN_ROLE_IDS", "Roles admin extra (coma)", False],
+    {"group": "Roles de Oracle por módulo", "fields": [
+        ["ROLE_ADMIN", "Rol de administrador", False],
+        ["ROLE_MIGRACION", "Rol para migrar flujos", False],
+        ["ROLE_FUENTES", "Rol para migrar fuentes de datos", False],
+        ["ROLE_LIBROS", "Rol para migrar libros", False],
+        ["ORACLE_ADMIN_ROLE_IDS", "Otros roles administradores (IDs separados por coma)", False],
     ]},
 ]
 

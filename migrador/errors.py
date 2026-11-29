@@ -8,34 +8,34 @@ from .logging_setup import redact
 from .core import (OperationConflict, logger)
 
 ERROR_TAXONOMY_MSG = {
-    "AUTH_ERROR": "Error de autenticación: token inválido o sesión expirada.",
+    "AUTH_ERROR": "Tableau cerró la sesión o rechazó el acceso.",
     "PAT_INVALID": "Tableau rechazó el PAT configurado.",
-    "PERMISSION_ERROR": "Permisos insuficientes para realizar esta operación.",
+    "PERMISSION_ERROR": "El PAT no tiene permisos suficientes para esta operación en Tableau.",
     "NOT_FOUND": "El recurso solicitado no existe o no está disponible.",
-    "CONFLICT": "Conflicto: el permiso o dato ya existe.",
+    "CONFLICT": "Ya existe o hay otra operación en curso sobre el mismo contenido.",
     "VALIDATION_ERROR": "Datos incompletos o inválidos en la solicitud.",
-    "TABLEAU_SERVER_ERROR": "Tableau devolvió un error interno (500). Recurso omitido.",
+    "TABLEAU_SERVER_ERROR": "Tableau tuvo un error interno y no completó la operación.",
     "TLS_ERROR": "No se pudo verificar el certificado HTTPS. Revisa la CA corporativa en el almacén de certificados del sistema.",
-    "NETWORK_ERROR": "Error de conexión o DNS con el servidor de Tableau.",
-    "TIMEOUT_ERROR": "La operación superó el tiempo máximo de espera.",
-    "RATE_LIMIT_ERROR": "Demasiadas solicitudes a Tableau (429).",
+    "NETWORK_ERROR": "No se pudo conectar con el servidor de Tableau.",
+    "TIMEOUT_ERROR": "Tableau tardó demasiado en responder.",
+    "RATE_LIMIT_ERROR": "Tableau recibió demasiadas solicitudes seguidas.",
     "PARTIAL_FAILURE": "Algunas operaciones fallaron y otras fueron exitosas.",
-    "UNKNOWN_ERROR": "Error no clasificado.",
+    "UNKNOWN_ERROR": "Ocurrió un error inesperado.",
 }
 
 ERROR_TIP = {
     "AUTH_ERROR": "Reconéctate; si persiste revisa el PAT en Configuración.",
     "PAT_INVALID": "Genera un PAT nuevo en Tableau (Mi configuración de cuenta) y actualízalo en Configuración.",
-    "PERMISSION_ERROR": "Verifica que el PAT/usuario tenga rol de administrador.",
-    "NOT_FOUND": "Actualiza los datos; el recurso pudo moverse o eliminarse.",
-    "CONFLICT": "No requiere acción: ya estaba aplicado.",
+    "PERMISSION_ERROR": "Revisa que el dueño del PAT sea administrador del sitio o tenga permisos sobre la carpeta.",
+    "NOT_FOUND": "Pulsa Actualizar: el contenido pudo moverse o eliminarse.",
+    "CONFLICT": "Espera a que termine la otra operación; si ya estaba aplicado, no hay nada que hacer.",
     "VALIDATION_ERROR": "Revisa la selección y los campos obligatorios.",
     "TABLEAU_SERVER_ERROR": "Reintenta más tarde; si sigue, reporta al administrador de Tableau.",
     "TLS_ERROR": "Instala la CA corporativa en el almacén del sistema y reinicia la aplicación. Para Tableau también puedes configurar TABLEAU_CA_BUNDLE.",
-    "NETWORK_ERROR": "Revisa la conexión de red/VPN al servidor.",
-    "TIMEOUT_ERROR": "Reintenta; el servidor pudo estar ocupado.",
+    "NETWORK_ERROR": "Revisa que estés en la red de la empresa o en la VPN.",
+    "TIMEOUT_ERROR": "Revisa en Tableau si la operación terminó antes de repetirla.",
     "RATE_LIMIT_ERROR": "Espera unos segundos y reintenta solo los fallidos.",
-    "UNKNOWN_ERROR": "Revisa los logs técnicos para el detalle.",
+    "UNKNOWN_ERROR": "El detalle técnico quedó en la bitácora.",
 }
 
 RECOVERABLE_KINDS = {"TABLEAU_SERVER_ERROR", "NETWORK_ERROR", "TIMEOUT_ERROR", "RATE_LIMIT_ERROR"}
