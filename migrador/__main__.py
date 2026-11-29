@@ -2,6 +2,7 @@
 import argparse
 import sys
 import webbrowser
+from pathlib import Path
 
 
 def main(argv=None):
@@ -10,6 +11,8 @@ def main(argv=None):
     modes.add_argument("--browser", action="store_true", help="Abre la interfaz en el navegador.")
     modes.add_argument("--smoke-test", action="store_true", help="Ejecuta migraciones simuladas sin red.")
     parser.add_argument("--port", type=int, help="Puerto local (0 elige uno libre).")
+    parser.add_argument("--importar", metavar="CARPETA",
+                        help="Carpeta de una instalación 5.1.1 de la que importar .env y data/ (sólo la primera vez).")
     args = parser.parse_args(argv)
     if args.smoke_test:
         from .smoke_test import run
@@ -24,7 +27,7 @@ def main(argv=None):
     root = user_root()
     try:
         with instance_lock(root) as publish_port:
-            app, config = prepare_runtime(root, exe_dir())
+            app, config = prepare_runtime(root, Path(args.importar).expanduser() if args.importar else exe_dir())
             port = args.port
             if port is None:
                 port = int(config.get("FLOW_PORT") or (55480 if args.browser else 0))

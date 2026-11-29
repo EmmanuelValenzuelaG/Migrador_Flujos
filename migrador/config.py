@@ -165,7 +165,10 @@ class RuntimeConfig:
                     if key == "ORACLE_PASSWORD" and plaintext.get("ORA_PASSWORD"):
                         continue
                     self.store.set(canonical_secret(key), value)
-                write_env(source, dict.fromkeys(plaintext, ""))
+                # Only scrub our own .env. A previous installation's file is never modified:
+                # the 5.1.1 app may still be in use and needs its credentials.
+                if Path(source).resolve() == self.path.resolve():
+                    write_env(source, dict.fromkeys(plaintext, ""))
                 self.migrated_secrets = True
                 return
             except Exception:

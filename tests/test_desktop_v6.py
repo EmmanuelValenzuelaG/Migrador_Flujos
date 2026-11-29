@@ -67,9 +67,10 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(config.load(old)["DEST_PROJECT"], "Prueba")
         self.assertEqual(self.store.get("SOURCE_PAT_VALUE"), "pat-ficticio")
         self.assertEqual(self.store.get("ORA_PASSWORD"), "oracle-ficticio")
-        for path in (old, config.path):
-            self.assertEqual(read_env(path)["SOURCE_PAT_VALUE"], "")
-            self.assertEqual(read_env(path)["ORACLE_PASSWORD"], "")
+        # The new .env never holds secrets; the previous installation's file is left untouched.
+        self.assertEqual(read_env(config.path)["SOURCE_PAT_VALUE"], "")
+        self.assertEqual(read_env(config.path)["ORACLE_PASSWORD"], "")
+        self.assertEqual(read_env(old)["SOURCE_PAT_VALUE"], "pat-ficticio")
         self.assertEqual(RuntimeConfig(config.path, self.store).load(old)["ORA_PASSWORD"], "oracle-ficticio")
 
     def test_unavailable_keyring_uses_existing_legacy_secret_across_restarts(self):
