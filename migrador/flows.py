@@ -7,6 +7,7 @@ import zipfile
 from .core import logger
 from .flow_connections import find_excel_connections, patch_excel_to_cloud, patch_sqlproxy_rebind
 from .flow_settings import fix_negative_ordinals
+from .zipstream import copy_entry
 
 def patch_json_outputs(obj, name, luid):
     c = 0
@@ -82,12 +83,16 @@ def patch_tflx(tflx_path, hr, out_name="", out_luid="", excel_replacements=None,
             if bad := original.testzip():
                 raise ValueError(f"Paquete corrupto: {bad}.")
             drop = _drop_excel_members(original, excel_replacements)
-            with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as patched:
+            with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as patched:
                 for entry in original.infolist():
                     parts = entry.filename.split("/")
                     if len(parts) >= 2 and parts[0] == "Data" and parts[1] in drop:
                         continue
                     name = entry.filename.lower()
+                    is_settings = name in ("displaysettings", "displaysettings.json") or name.endswith("/displaysettings")
+                    if not (_is_flow_member(name) or is_settings or name.endswith((".json", ".xml", ".tds", ".twb"))):
+                        copy_entry(original, entry, patched)  # extractos y datos: por bloques
+                        continue
                     content = original.read(entry)
                     if _is_flow_member(name):
                         found_flow = True
@@ -96,7 +101,7 @@ def patch_tflx(tflx_path, hr, out_name="", out_luid="", excel_replacements=None,
                         host_count += count
                         outputs += output
                         excel += replaced
-                    elif name in ("displaysettings", "displaysettings.json") or name.endswith("/displaysettings"):
+                    elif is_settings:
                         if display_settings_override or fix_display_settings:
                             settings = display_settings_override or fix_negative_ordinals(_flow_dict(content))
                             content = json.dumps(settings, indent=2, ensure_ascii=False)

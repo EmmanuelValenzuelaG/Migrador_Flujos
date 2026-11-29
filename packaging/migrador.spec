@@ -36,6 +36,6 @@ if mac:
     files = COLLECT(exe, a.binaries, a.datas, name=name)
     app = BUNDLE(files, name=f"{name}.app", icon=icon,
                  bundle_identifier="cl.pfalimentos.migrador-flujos",
-                 info_plist={"CFBundleShortVersionString": "6.0.0"})
+                 info_plist={"CFBundleShortVersionString": "6.1.0"})
 else:
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, name=name, console=False, icon=icon)

@@ -5,6 +5,7 @@ import os
 import zipfile
 
 from .core import logger
+from .zipstream import copy_entry
 
 def fix_negative_ordinals(ds_dict):
     """
@@ -158,7 +159,7 @@ def apply_display_settings_to_tflx(tflx_path, new_ds_json):
         bad = zi.testzip()
         if bad:
             raise zipfile.BadZipFile(f"Archivo corrupto: {bad}")
-        with zipfile.ZipFile(pp, "w", zipfile.ZIP_DEFLATED) as zo:
+        with zipfile.ZipFile(pp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zo:
             for item in zi.infolist():
                 name_lower = item.filename.lower()
                 if name_lower in ("displaysettings", "displaysettings.json") or \
@@ -167,7 +168,7 @@ def apply_display_settings_to_tflx(tflx_path, new_ds_json):
                     ds_replaced = True
                     logger.info("displaySettings reemplazado en '%s'", item.filename)
                 else:
-                    zo.writestr(item.filename, zi.read(item.filename))
+                    copy_entry(zi, item, zo)
 
     if not ds_replaced:
         os.remove(pp)

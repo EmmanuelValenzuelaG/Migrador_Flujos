@@ -1,4 +1,4 @@
-# Migrador de Flujos Tableau 6.0.0
+# Migrador de Flujos Tableau 6.1.0
 
 Aplicación local para inspeccionar y migrar flujos de Tableau Prep, fuentes publicadas y libros entre Test/PreProd y Producción. Incluye administración de roles Oracle, copia de permisos Tableau y endpoints para Microsoft Graph y Scheduler. La interfaz Vue compilada se distribuye con la aplicación.
 

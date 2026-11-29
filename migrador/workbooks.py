@@ -11,6 +11,10 @@ from .core import (CONFIG, logger, state)
 from .errors import (_friendly_error, classify_tableau_error)
 from .tableau import (_dest_ds_full, _download_content, tableau_client, ensure_source_connected, find_project)
 from .permission_metadata import (_apply_prod_extras, _prod_note, _snapshot_prod_content)
+from .zipstream import copy_entry
+
+# Conserva los prefijos de Tableau al volver a serializar el XML (sin esto quedan ns0:, ns1:...).
+ET.register_namespace("user", "http://www.tableausoftware.com/xml/user")
 
 
 def _hr_from_config():
@@ -41,15 +45,14 @@ def patch_package_hosts(path, hr):
         return path, cnt
     bd = os.path.dirname(path); bn = os.path.basename(path); ne, ext = os.path.splitext(bn)
     pp = os.path.join(bd, ne + "_patched" + (ext or ".zip"))
+    # La copia por bloques valida el CRC de cada entrada, incluidos los extractos.
     with zipfile.ZipFile(path, "r") as zi:
-        if zi.testzip():
-            raise zipfile.BadZipFile("paquete corrupto")
-        with zipfile.ZipFile(pp, "w", zipfile.ZIP_DEFLATED) as zo:
+        with zipfile.ZipFile(pp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zo:
             for item in zi.infolist():
-                data = zi.read(item.filename)
                 if not item.filename.lower().endswith((".twb", ".tds", ".xml", ".json")):
-                    zo.writestr(item.filename, data)
+                    copy_entry(zi, item, zo)
                     continue
+                data = zi.read(item.filename)
                 try:
                     text = data.decode("utf-8"); mod = False
                     for s, r in hr:
@@ -135,11 +138,12 @@ def patch_workbook_rebind(twbx_path, rebinds):
         return twbx_path, cnt
     bd = os.path.dirname(twbx_path); bn = os.path.basename(twbx_path); ne, ext = os.path.splitext(bn)
     pp = os.path.join(bd, ne + "_rb" + (ext or ".twbx")); cnt = 0
-    with zipfile.ZipFile(twbx_path, "r") as zi, zipfile.ZipFile(pp, "w", zipfile.ZIP_DEFLATED) as zo:
+    with zipfile.ZipFile(twbx_path, "r") as zi, zipfile.ZipFile(pp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zo:
         for it in zi.infolist():
-            data = zi.read(it.filename)
-            if it.filename.lower().endswith(".twb"):
-                data, c = _rewrite_twb(data, by_from); cnt += c
+            if not it.filename.lower().endswith(".twb"):
+                copy_entry(zi, it, zo)
+                continue
+            data, c = _rewrite_twb(zi.read(it.filename), by_from); cnt += c
             zo.writestr(it.filename, data)
     return (pp, cnt) if cnt else (twbx_path, 0)
 
@@ -178,11 +182,12 @@ def patch_workbook_ids(twbx_path, id_map):
         return twbx_path, c
     bd = os.path.dirname(twbx_path); bn = os.path.basename(twbx_path); ne, ext = os.path.splitext(bn)
     pp = os.path.join(bd, ne + "_id" + (ext or ".twbx")); cnt = 0
-    with zipfile.ZipFile(twbx_path, "r") as zi, zipfile.ZipFile(pp, "w", zipfile.ZIP_DEFLATED) as zo:
+    with zipfile.ZipFile(twbx_path, "r") as zi, zipfile.ZipFile(pp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zo:
         for it in zi.infolist():
-            data = zi.read(it.filename)
-            if it.filename.lower().endswith(".twb"):
-                data, c = _rewrite_twb_ids(data, id_map); cnt += c
+            if not it.filename.lower().endswith(".twb"):
+                copy_entry(zi, it, zo)
+                continue
+            data, c = _rewrite_twb_ids(zi.read(it.filename), id_map); cnt += c
             zo.writestr(it.filename, data)
     return (pp, cnt) if cnt else (twbx_path, 0)
 
@@ -262,6 +267,35 @@ def _publication_result(base, published, backup, resolution, rebound, logs):
     return result
 
 
+# Conexiones sin servidor ni contraseña propia: archivos, extractos y fuentes publicadas.
+_NO_CREDENTIAL_CONNECTIONS = {"excel-direct", "textscan", "hyper", "dataengine", "sqlproxy",
+                              "msaccess", "json", "pdf", "spatial", "webdata-direct"}
+
+
+def _connection_warnings(endpoint, published):
+    """Revisa en Producción las conexiones recién publicadas. Nunca es fatal."""
+    try:
+        endpoint.populate_connections(published)
+        connections = list(getattr(published, "connections", None) or [])
+    except Exception:
+        logger.warning("No se pudieron verificar las conexiones publicadas.", exc_info=True)
+        return [("warning", "Se publicó, pero no se pudieron verificar sus conexiones.")]
+    origin = [host.lower() for host in (CONFIG.get("SOURCE_HOST"), CONFIG.get("DB_SOURCE_HOST")) if host]
+    messages = []
+    for connection in connections:
+        kind = (getattr(connection, "connection_type", "") or "").lower()
+        address = getattr(connection, "server_address", "") or ""
+        if kind in _NO_CREDENTIAL_CONNECTIONS or not address:
+            continue
+        if any(host in address.lower() for host in origin):
+            messages.append(("warning", f"La conexión {kind} aún apunta al servidor de origen: {address}."))
+        if getattr(connection, "username", None) and getattr(connection, "embed_password", None) is False:
+            messages.append(("warning", f"La conexión {kind} a {address} quedó sin contraseña incrustada. "
+                                        "Ingrésala en Tableau (Editar conexión) para que las "
+                                        "actualizaciones no fallen."))
+    return messages
+
+
 def _migrate_content(kind, cid, dest_project, dry, wb_rebind=None,
                      viewers=None, note="", executor="usuario"):
     """Prepara el paquete, resuelve sus dependencias y respalda antes de publicar."""
@@ -292,23 +326,29 @@ def _migrate_content(kind, cid, dest_project, dry, wb_rebind=None,
 
         backup = backup_content(dest, endpoint, snapshot, kind)
         mode = TSC.Server.PublishMode.Overwrite
-        if kind == "ds":
-            published = endpoint.publish(TSC.DatasourceItem(project.id, name=item.name), path, mode=mode)
-            state.invalidate("dest_ds_full")
-        else:
-            try:
+        try:
+            if kind == "ds":
+                published = endpoint.publish(TSC.DatasourceItem(project.id, name=item.name), path, mode=mode)
+            else:
                 published = endpoint.publish(TSC.WorkbookItem(project.id, name=item.name), path, mode=mode,
                                              skip_connection_check=False)
-            except Exception as exc:
-                logger.exception("Falló la publicación del libro.")
-                info = classify_tableau_error(exc)
-                return {"ok": False, "state": "FAILED", "error_kind": info["kind"],
-                        "error": _friendly_error(info, item.name), "deps_published": [],
-                        "deps_missing": [], "deps_errors": [], "deps_resolution": resolution,
-                        "rebound": rebound, "logs": logs}
+        except Exception as exc:
+            logger.exception("Falló la publicación de %s.", "la fuente" if kind == "ds" else "el libro")
+            info = classify_tableau_error(exc)
+            failed = {"ok": False, "state": "FAILED", "error_kind": info["kind"],
+                      "error": _friendly_error(info, item.name), "deps_published": [],
+                      "deps_missing": [], "deps_errors": [], "deps_resolution": resolution,
+                      "rebound": rebound, "logs": logs}
+            if backup:
+                failed["backup_path"] = backup
+            return failed
+        finally:
+            if kind == "ds":
+                state.invalidate("dest_ds_full")
         _content_perm_invalidate("dest")
         extras = _apply_prod_extras(dest, endpoint, published, _prod_note(note, executor),
                                     sorted(set(viewers or [])), snapshot)
+        extras += _connection_warnings(endpoint, published)
         logs.extend({"type": level, "msg": message} for level, message in extras)
         result["dest_project"] = project.name
         return _publication_result(result, published, backup, resolution, rebound, logs)

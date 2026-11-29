@@ -1,5 +1,15 @@
 # Cambios principales
 
+## 6.1.0
+
+- Paquetes grandes: los extractos (.hyper) se copian por bloques de 1 MB, sin cargarlos completos en memoria y sin volver a comprimirlos. La lectura sigue validando el CRC.
+- La revisión de dependencias de un libro descarga sólo el XML (`includeExtract=false`); antes Tableau enviaba el extracto completo.
+- PAT rechazado: mensaje claro que indica qué servidor (Origen o Destino) y qué hacer. El mismo PAT no se reintenta durante 30 segundos.
+- Después de publicar una fuente o un libro se revisan sus conexiones en Producción y se avisa si alguna quedó sin contraseña incrustada o apuntando al servidor de origen.
+- Si falla la publicación de una fuente, se devuelve un error claro junto con la ruta del respaldo (igual que en los libros).
+- Al reescribir el XML de un libro se conserva el prefijo `user:` de Tableau.
+- Se quitaron los permisos por filtro (metadata informativa sin efecto en Tableau).
+
 ## 6.0.0
 
 - Aplicación de escritorio para Windows 11 y macOS, con modo navegador para desarrollo.

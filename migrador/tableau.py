@@ -1,4 +1,5 @@
 """Cliente Tableau: sesiones compartidas, cachés, reintentos y descargas."""
+import hashlib
 import os
 import re
 import threading
@@ -19,6 +20,22 @@ class TableauContentDownloadError(RuntimeError):
         self.url = url
         self.content = content or b""
         super().__init__(f"HTTP {status_code} al descargar contenido desde Tableau.")
+
+SERVER_LABELS = {"source": "Origen (Test)", "dest": "Destino (Producción)"}
+# Un PAT rechazado no se vuelve a probar en cada clic: Tableau lo registra como intento fallido.
+SIGNIN_COOLDOWN_SECONDS = 30
+
+
+class TableauSignInError(RuntimeError):
+    """El PAT de un servidor fue rechazado. El mensaje es apto para el usuario (sin secretos)."""
+    code = 401
+
+    def __init__(self, server_key):
+        self.server_key = server_key
+        label = SERVER_LABELS.get(server_key, server_key)
+        super().__init__(f"Tableau rechazó el PAT de {label}: no es válido, expiró o fue revocado. "
+                         "Genera uno nuevo en Tableau y actualízalo en Configuración.")
+
 
 def _ver_tuple(v):
     """'3.25' -> (3, 25). Para comparar versiones de API como (major, minor)."""
@@ -68,7 +85,8 @@ def _download_content(server, endpoint, item_id, out_dir, default_ext, include_e
         return server.call(lambda raw: _download_content(
             raw, getattr(raw, endpoint.name), item_id, out_dir, default_ext, include_extract))
     url = "{0}/{1}/content".format(endpoint.baseurl, item_id)
-    params = {"includeExtract": "true"} if include_extract else None
+    # Tableau incluye el extracto por omisión: hay que pedir "false" explícitamente.
+    params = {"includeExtract": "true" if include_extract else "false"}
     resp = server.session.get(url, params=params,
                               headers={"X-Tableau-Auth": server.auth_token},
                               stream=True, timeout=(15, 300), verify=getattr(server.session, "verify", True))
@@ -208,14 +226,35 @@ _TB_LOCKS = {key: threading.RLock() for key in ("source", "dest")}
 _TB_POOL = {}
 _TB_GENERATION = dict.fromkeys(_TB_LOCKS, 0)
 _TB_LAST_USED = {}
+_SIGNIN_FAILED = {}
+
+
+def _credentials_fingerprint(values):
+    return hashlib.sha256("\x00".join(str(value or "") for value in values).encode("utf-8")).hexdigest()
+
+
+def _connect(server_key):
+    prefix = server_key.upper()
+    values = [CONFIG[f"{prefix}_{name}"] for name in ("SERVER", "SITE", "PAT_NAME", "PAT_VALUE")]
+    fingerprint = _credentials_fingerprint(values)
+    failed = _SIGNIN_FAILED.get(server_key)
+    if failed and failed[0] == fingerprint and monotonic() - failed[1] < SIGNIN_COOLDOWN_SECONDS:
+        raise TableauSignInError(server_key)
+    try:
+        server = tb_connect(*values)
+    except Exception as exc:
+        if classify_tableau_error(exc)["http"] == 401:
+            _SIGNIN_FAILED[server_key] = (fingerprint, monotonic())
+            raise TableauSignInError(server_key) from exc
+        raise
+    _SIGNIN_FAILED.pop(server_key, None)
+    return server
 
 
 def _session(server_key):
     with _TB_LOCKS[server_key]:
         if server_key not in _TB_POOL:
-            prefix = server_key.upper()
-            _TB_POOL[server_key] = tb_connect(*(CONFIG[f"{prefix}_{name}"] for name in
-                                               ("SERVER", "SITE", "PAT_NAME", "PAT_VALUE")))
+            _TB_POOL[server_key] = _connect(server_key)
             _TB_GENERATION[server_key] += 1
         server = _TB_POOL[server_key]
         now = monotonic()

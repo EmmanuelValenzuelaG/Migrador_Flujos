@@ -9,6 +9,7 @@ from .core import (OperationConflict, logger)
 
 ERROR_TAXONOMY_MSG = {
     "AUTH_ERROR": "Error de autenticación: token inválido o sesión expirada.",
+    "PAT_INVALID": "Tableau rechazó el PAT configurado.",
     "PERMISSION_ERROR": "Permisos insuficientes para realizar esta operación.",
     "NOT_FOUND": "El recurso solicitado no existe o no está disponible.",
     "CONFLICT": "Conflicto: el permiso o dato ya existe.",
@@ -24,6 +25,7 @@ ERROR_TAXONOMY_MSG = {
 
 ERROR_TIP = {
     "AUTH_ERROR": "Reconéctate; si persiste revisa el PAT en Configuración.",
+    "PAT_INVALID": "Genera un PAT nuevo en Tableau (Mi configuración de cuenta) y actualízalo en Configuración.",
     "PERMISSION_ERROR": "Verifica que el PAT/usuario tenga rol de administrador.",
     "NOT_FOUND": "Actualiza los datos; el recurso pudo moverse o eliminarse.",
     "CONFLICT": "No requiere acción: ya estaba aplicado.",
@@ -39,6 +41,7 @@ ERROR_TIP = {
 RECOVERABLE_KINDS = {"TABLEAU_SERVER_ERROR", "NETWORK_ERROR", "TIMEOUT_ERROR", "RATE_LIMIT_ERROR"}
 ERROR_HTTP_STATUS = {
     "AUTH_ERROR": 401,
+    "PAT_INVALID": 401,
     "PERMISSION_ERROR": 403,
     "NOT_FOUND": 404,
     "CONFLICT": 409,
@@ -67,7 +70,9 @@ def classify_tableau_error(exc):
         resp = getattr(exc, "response", None)
         if resp is not None:
             http = getattr(resp, "status_code", None)
-    if isinstance(exc, OperationConflict):
+    if getattr(exc, "server_key", None) and http == 401:
+        kind = "PAT_INVALID"
+    elif isinstance(exc, OperationConflict):
         kind = "CONFLICT"
     elif isinstance(exc, (ValueError, TypeError)):
         kind = "VALIDATION_ERROR"
@@ -119,7 +124,8 @@ def api_error(exc, resource="", **extra):
     payload = {
         "ok": False,
         "error_kind": info["kind"],
-        "error": str(exc) if info["kind"] == "VALIDATION_ERROR" else _friendly_error(info, resource),
+        "error": str(exc) if info["kind"] in ("VALIDATION_ERROR", "PAT_INVALID")
+                 else _friendly_error(info, resource),
         "recoverable": info["kind"] in RECOVERABLE_KINDS,
         "recommendation": ERROR_TIP.get(info["kind"], ERROR_TIP["UNKNOWN_ERROR"]),
     }

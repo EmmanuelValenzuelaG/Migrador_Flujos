@@ -23,7 +23,8 @@ def api_wb_deps():
     td = tempfile.mkdtemp()
     try:
         s = ensure_source_connected()
-        path = _download_content(s, s.workbooks, cid, td, ".twbx", include_extract=True)
+        # Sólo se necesita el XML: sin extracto la revisión es mucho más rápida.
+        path = _download_content(s, s.workbooks, cid, td, ".twbx", include_extract=False)
         twb_bytes = _read_twb_bytes(path)
         deps = find_workbook_ds_deps(twb_bytes)
         full = _dest_ds_full()               # [{name, project, content_url}]
