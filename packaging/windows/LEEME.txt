@@ -1,0 +1,28 @@
+MIGRADOR DE FLUJOS — INSTALACIÓN EN WINDOWS 11
+==============================================
+
+No necesita permisos de administrador ni conexión a internet para instalarse.
+
+1. Descomprime el ZIP completo (clic derecho → Extraer todo…). No lo ejecutes desde dentro del ZIP.
+2. Abre la carpeta descomprimida y haz doble clic en  Instalar.cmd
+   - Si Windows muestra "Windows protegió su PC", pulsa "Más información" → "Ejecutar de todas formas".
+3. Al terminar se abre el Migrador. Queda un acceso directo en el menú Inicio y en el escritorio.
+
+Dónde queda cada cosa
+- Programa:          %LOCALAPPDATA%\Programs\Migrador de Flujos
+- Configuración, respaldos y logs:  %APPDATA%\Migrador de Flujos
+- PATs y clave Oracle:  Administrador de credenciales de Windows (no en archivos)
+
+Pasar tu configuración de la versión 5.1.1 (sólo la primera vez)
+- Con el Migrador CERRADO, abre una ventana de "Símbolo del sistema" y ejecuta
+  (cambia la ruta por la carpeta donde tienes la 5.1.1):
+
+  "%LOCALAPPDATA%\Programs\Migrador de Flujos\python\pythonw.exe" -m migrador --importar "C:\Users\TU_USUARIO\Documents\Migrador_Flujos_v5.1.1"
+
+  Se copian el .env y la carpeta data\ (respaldos, preferencias). Tu carpeta 5.1.1 no se modifica.
+
+Actualizar a una versión nueva: ejecuta el Instalar.cmd de la versión nueva (tus datos se conservan).
+Desinstalar: Configuración → Aplicaciones → Migrador de Flujos → Desinstalar
+             (o Desinstalar.cmd en la carpeta del programa). Tus datos no se borran.
+
+Requisitos: Windows 10 1809 u 11 de 64 bits con Microsoft Edge WebView2 (viene incluido en Windows 11).

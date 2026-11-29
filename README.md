@@ -89,3 +89,11 @@ Instala `requirements-dev.txt` en el entorno virtual y prepara las dependencias 
 - En macOS, ejecuta `bash scripts/build_mac.sh`. El resultado es `dist/Migrador de Flujos.app`. Con `rsvg-convert` e `iconutil` se genera el icono de la app.
 
 El [registro de revisión](REVIEW.md) detalla las correcciones, la cobertura y las validaciones pendientes en equipos de destino.
+
+## Instalador de Windows sin administrador (armado desde macOS)
+
+```sh
+python3 scripts/build_windows_portable.py
+```
+
+Genera `dist/MigradorDeFlujos-<versión>-Windows.zip` (~20 MB) con Python 3.12 embebido para Windows x64 y todas las dependencias ya instaladas: no requiere internet ni permisos de administrador en el equipo destino. En Windows: descomprimir y ejecutar `Instalar.cmd`. Instala en `%LOCALAPPDATA%\Programs\Migrador de Flujos`, crea accesos directos en Inicio y escritorio y lo registra en *Aplicaciones instaladas* del usuario (HKCU). Ver `packaging/windows/LEEME.txt`. Requiere `uv` y `npm` en el equipo que arma el paquete.
