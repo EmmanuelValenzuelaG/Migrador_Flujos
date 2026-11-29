@@ -91,7 +91,7 @@ def migrate_directories(legacy, root):
                 if name not in migrated:
                     migrated.append(name)
     # Algunas instalaciones antiguas conservaban estos archivos en la raíz.
-    for name in ("secret.key", "user_preferences.sqlite3", "operations.sqlite3", "filter_perms.json"):
+    for name in ("secret.key", "user_preferences.sqlite3", "operations.sqlite3"):
         source = legacy / name
         destination = root / "data" / name
         if source.is_file() and not source.is_symlink() and not destination.exists():

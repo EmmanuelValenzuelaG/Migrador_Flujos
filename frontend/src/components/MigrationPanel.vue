@@ -10,7 +10,6 @@ const lastBackup = ref(null)
 const selected = ref(''); const project = ref(''); const outputProject = ref(''); const viewers = ref([]); const note = ref('')
 const snapshot = ref(null); const deps = ref([]); const allDs = ref([]); const rebind = ref({}); const busy = ref(false); const preview = ref(null)
 const inspecting = ref(false); const inspectionOk = ref(false); let selectionGeneration = 0
-const filters = ref([]); const filterPerms = ref({})
 const excelConnections = ref([]); const excelPaths = ref({}); const flowDs = ref([]); const flowDsAll = ref([]); const flowDsPick = ref({})
 const title = computed(() => ({ flow:'Migración de flujos', ds:'Fuentes de datos', wb:'Libros Tableau' })[props.kind])
 const icon = computed(() => ({ flow:GitBranch, ds:Database, wb:FileText })[props.kind])
@@ -41,7 +40,7 @@ async function loadSnapshot() {
   const generation = ++selectionGeneration
   inspectionOk.value = false
   snapshot.value = null; deps.value = []; preview.value = null
-  rebind.value = {}; filters.value = []; filterPerms.value = {}; excelConnections.value = []; excelPaths.value = {}; flowDs.value = []; flowDsPick.value = {}; viewers.value = []
+  rebind.value = {}; excelConnections.value = []; excelPaths.value = {}; flowDs.value = []; flowDsPick.value = {}; viewers.value = []
   if (!selected.value) { inspecting.value = false; return }
   inspecting.value = true
   try {
@@ -57,8 +56,6 @@ async function loadSnapshot() {
     syncSnapshotViewers()
     if (wb) {
       deps.value = wb.deps || []; allDs.value = wb.all_datasources || []
-      filters.value = wb.filters || []
-      filterPerms.value = Object.fromEntries(filters.value.map(name => [name, [...(wb.filter_perms?.[name] || [])].map(String)]))
       for (const d of deps.value) if (d.suggestion?.content_url) rebind.value[d.repo_id] = d.suggestion.content_url
     }
     if (flowExcel) {
@@ -80,7 +77,7 @@ async function loadSnapshot() {
 watch([selected, project], loadSnapshot)
 watch(() => JSON.stringify(payload(true)), () => { preview.value = null })
 watch(() => props.users, syncSnapshotViewers)
-function reset() { selected.value=''; project.value=''; outputProject.value=''; viewers.value=[]; note.value=''; snapshot.value=null; deps.value=[]; preview.value=null; rebind.value={}; filters.value=[]; filterPerms.value={}; excelConnections.value=[]; excelPaths.value={}; flowDs.value=[]; flowDsAll.value=[]; flowDsPick.value={} }
+function reset() { selected.value=''; project.value=''; outputProject.value=''; viewers.value=[]; note.value=''; snapshot.value=null; deps.value=[]; preview.value=null; rebind.value={}; excelConnections.value=[]; excelPaths.value={}; flowDs.value=[]; flowDsAll.value=[]; flowDsPick.value={} }
 function splitCloudPath(value) { const parts=String(value||'').replace(/\\/g,'/').split('/').filter(Boolean); const name=parts.pop()||''; return name.includes('.') ? {folder:parts.join('/'),name} : null }
 function payload(dry) {
   const base = { dry_run:dry, viewers:viewers.value, note:note.value }
@@ -97,7 +94,6 @@ function payload(dry) {
       to_content_url:rebind.value[d.repo_id] || '',
       to_name:(allDs.value.find(x => x.content_url === rebind.value[d.repo_id]) || {}).name || '',
     })).filter(x => x.to_content_url)
-    p.filter_perms = Object.fromEntries(Object.entries(filterPerms.value).filter(([, ids]) => ids?.length))
   }
   return p
 }
@@ -142,7 +138,6 @@ async function revealBackup() {
       <article v-if="kind==='flow' && (excelConnections.length || flowDs.length)" class="panel step-card full"><div class="step-head"><span>3</span><div><h2>Conexiones y fuentes</h2><p>Validación automática del paquete antes de publicar.</p></div></div><div class="flow-connections"><div v-if="excelConnections.length"><h3>Archivos Excel · {{ excelConnections.length }}</h3><label v-for="x in excelConnections" :key="x.idx" class="connection-row"><span><strong>{{ x.nodeName || x.suggested_name || `Excel ${x.idx+1}` }}</strong><small>{{ (x.sheets||[]).join(', ') || 'Hoja no informada' }}</small></span><input v-model="excelPaths[x.idx]" placeholder="Carpeta/Archivo.xlsx"></label></div><div v-if="flowDs.length"><h3>Fuentes publicadas · {{ flowDs.length }}</h3><div v-for="d in flowDs" :key="`${d.datasourceName}-${d.projectName}`" class="connection-row"><span><strong>{{ d.datasourceName }}</strong><small>{{ d.status==='ok'?'Coincidencia correcta':d.status==='missing'?'No encontrada en Producción':'Revisar coincidencia' }}</small></span><AppSelect v-if="d.status!=='ok'" v-model="flowDsPick[`${d.datasourceName}|${d.projectName}`]" :options="flowDsAll.map(x=>({value:x.content_url,label:x.name,subtitle:x.project}))" placeholder="Elegir fuente de Producción…"/><span v-else class="status-badge success">Enlazada</span></div></div></div></article>
       <article class="panel step-card full"><div class="step-head"><span>3</span><div><h2>Permisos y metadata</h2><p>Se precargan desde Tableau antes de reemplazar.</p></div><ShieldCheck :size="20" class="step-neutral"/></div><div v-if="inspecting" class="loading-row"><span class="spinner"></span> Consultando estado actual…</div><p v-else-if="selected && !inspectionOk" role="alert">No se pudo validar el contenido. Revisa la actividad y vuelve a seleccionar.</p><div v-else-if="snapshot" class="metadata-grid"><div><label class="field-label">Añadir usuarios con visualización</label><AppSelect v-model="viewers" multiple :options="userOptions" placeholder="Seleccionar usuarios…"/><p class="field-help">Los permisos existentes se conservan. Esta selección añade accesos directos; no revoca accesos previos.</p><div class="permission-list"><span v-for="v in snapshot.viewers || []" :key="`${v.name}-${v.via}`" class="permission-chip">{{ v.name }} <small>{{ v.via }}</small></span><span v-if="!snapshot.viewers?.length" class="empty-inline">No se encontraron permisos directos; puede heredar del proyecto.</span></div></div><div><label class="field-label">Nueva nota de producción</label><textarea v-model="note" maxlength="3500" rows="4" placeholder="Motivo del paso a producción…"></textarea><p class="field-help">Se anexará a la descripción actual con fecha, hora y usuario.</p></div><div class="description-preview"><strong>Descripción actual</strong><pre>{{ snapshot.description || 'Sin descripción previa.' }}</pre></div><div class="description-preview"><strong>Vista previa</strong><pre>{{ finalDescription }}</pre></div><details class="permission-details"><summary>Ver {{ permissionRows.length }} regla(s) actuales en Tableau</summary><div class="table-wrap"><table><thead><tr><th>Beneficiario</th><th>Tipo</th><th>Permiso</th><th>Estado</th></tr></thead><tbody><tr v-for="(row,index) in permissionRows" :key="index"><td>{{ row.grantee }}</td><td><span class="type-badge">{{ row.typeLabel }}</span></td><td>{{ row.capabilityLabel }}</td><td><span :class="['status-badge',row.modeLabel==='Permitir'?'success':'danger']">{{ row.modeLabel }}</span></td></tr></tbody></table></div><div v-if="!permissionRows.length" class="large-empty">No hay reglas directas. El acceso puede heredarse desde la carpeta.</div></details></div></article>
       <article v-if="kind === 'wb' && deps.length" class="panel step-card full"><div class="step-head"><span>4</span><div><h2>Dependencias del libro</h2><p>Confirma el enlace con fuentes publicadas de Producción.</p></div></div><div class="dependency-list"><div v-for="d in deps" :key="d.repo_id" class="dependency-row"><div><strong>{{ d.caption }}</strong><small :class="`status-${d.status}`">{{ {ok:'Coincidencia exacta',other_project:'Otra carpeta',ambiguous:'Revisar coincidencia',missing:'No encontrada'}[d.status] || d.status }}</small></div><AppSelect v-model="rebind[d.repo_id]" :options="allDs.map(x => ({value:x.content_url,label:x.name,subtitle:x.project}))" placeholder="Seleccionar fuente en Producción…"/></div></div></article>
-      <article v-if="kind === 'wb' && filters.length" class="panel step-card full"><div class="step-head"><span>5</span><div><h2>Permisos por filtro</h2><p>Solo metadata informativa. No restringe filas ni sustituye la seguridad de datos de Tableau.</p></div></div><div class="filter-permissions"><label v-for="filter in filters" :key="filter"><span>{{ filter }}</span><AppSelect v-model="filterPerms[filter]" multiple :options="userOptions" placeholder="Asignar usuarios…"/></label></div></article>
       <article class="panel publish-card full"><div><span class="eyebrow">Confirmación</span><h2>Resumen de publicación</h2><ul><li><span>Contenido</span><strong>{{ selectedName || 'Pendiente' }}</strong></li><li><span>Destino</span><strong>{{ project || 'Pendiente' }}</strong></li><li><span>Permisos</span><strong>{{ viewers.length }} usuario(s)</strong></li><li><span>Validación</span><strong :class="ready ? 'text-success' : 'text-warning'">{{ preview ? 'Simulación aprobada' : ready ? 'Lista para simular' : 'Faltan datos' }}</strong></li></ul></div><div class="publish-actions"><button class="secondary-btn" :disabled="!ready || busy" @click="run(true)"><RefreshCw :size="17"/> {{ busy ? 'Procesando…' : 'Simular' }}</button><button class="danger-btn" :disabled="!ready || !preview || busy" @click="run(false)"><Rocket :size="17"/> Traspasar a Producción</button><p v-if="!preview"><AlertTriangle :size="14"/> La publicación se habilita después de simular.</p></div></article>
     </fieldset>
   </section>

@@ -58,7 +58,7 @@ Los roles Oracle predeterminados son **224** para administración, **225** para 
 3. Simula con los parámetros que publicarás. La simulación descarga y transforma el paquete, comprueba proyectos y revisa el contenido previo. La autorización de publicación dura diez minutos y se consume una vez.
 4. Confirma la publicación. Si ya existe contenido en el mismo proyecto, la aplicación respalda el paquete y la descripción, los permisos explícitos y el SHA-256 en `data/backups/`. Si falla el respaldo, se interrumpe la publicación.
 
-Los permisos existentes se restauran después de reemplazar el contenido. Los usuarios seleccionados reciben accesos directos adicionales. Los filtros por usuario son metadata informativa dentro del migrador. Para Excel y OneDrive, un campo de ruta vacío conserva la conexión existente. Las credenciales OAuth se aprovisionan en Tableau por separado.
+Los permisos existentes se restauran después de reemplazar el contenido. Los usuarios seleccionados reciben accesos directos adicionales. Para Excel y OneDrive, un campo de ruta vacío conserva la conexión existente. Las credenciales OAuth se aprovisionan en Tableau por separado.
 
 Si aparece una advertencia tras publicar, revisa el resultado y el contenido en Tableau. Una desconexión durante una escritura puede dejar un resultado incierto. Comprueba el servidor antes de volver a simular y publicar. Los respaldos locales requieren una política de retención y espacio suficiente.
 

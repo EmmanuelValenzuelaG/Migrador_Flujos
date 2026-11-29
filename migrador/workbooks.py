@@ -1,21 +1,17 @@
 """Migración y reescritura segura de fuentes y libros Tableau."""
-import json
 import os
-from pathlib import Path
 import re
 import tempfile
-import threading
 import zipfile
 import xml.etree.ElementTree as ET
 from defusedxml.ElementTree import fromstring as safe_fromstring, parse as safe_parse
 
 import tableauserverclient as TSC
-from .core import (CONFIG, data_path, logger, state)
+from .core import (CONFIG, logger, state)
 from .errors import (_friendly_error, classify_tableau_error)
 from .tableau import (_dest_ds_full, _download_content, tableau_client, ensure_source_connected, find_project)
 from .permission_metadata import (_apply_prod_extras, _prod_note, _snapshot_prod_content)
 
-_FILTER_PERMS_LOCK = threading.Lock()
 
 def _hr_from_config():
     hr = []
@@ -74,55 +70,6 @@ def _read_twb_bytes(path):
                     return z.read(n)
     with open(path, "rb") as f:
         return f.read()
-
-def _clean_filter_name(col):
-    """De un 'column' de Tableau ([ds].[none:Planta:nk]) saca el nombre legible (Planta)."""
-    seg = (col or "").split("].[")[-1].strip("[]")
-    parts = seg.split(":")
-    return parts[1] if len(parts) >= 3 else seg
-
-def find_workbook_filters(twb_bytes):
-    """Filtros disponibles en el libro (nombres de campo distintos usados como filtro)."""
-    out = []
-    seen = set()
-    try:
-        root = safe_fromstring(twb_bytes)
-    except Exception:
-        return out
-    for f in root.iter("filter"):
-        name = _clean_filter_name(f.get("column") or "")
-        if name and name.lower() not in seen:
-            seen.add(name.lower()); out.append(name)
-    return sorted(out, key=lambda x: x.lower())
-
-def _read_filter_perms(path):
-    try:
-        with path.open(encoding="utf-8") as handle:
-            return json.load(handle)
-    except FileNotFoundError:
-        return {}
-
-
-def load_filter_perms():
-    with _FILTER_PERMS_LOCK:
-        return _read_filter_perms(data_path("filter_perms.json"))
-
-
-def update_filter_perms(workbook_name, permissions):
-    with _FILTER_PERMS_LOCK:
-        path = data_path("filter_perms.json")
-        current = _read_filter_perms(path)
-        current[workbook_name] = permissions
-        fd, temp_path = tempfile.mkstemp(prefix="filter_perms_", suffix=".tmp", dir=path.parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(current, handle, indent=2, ensure_ascii=False)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temp_path, path)
-        finally:
-            Path(temp_path).unlink(missing_ok=True)
-
 
 def find_workbook_ds_deps(twb_bytes):
     """Fuentes de datos PUBLICADAS de las que depende un workbook.
@@ -316,7 +263,7 @@ def _publication_result(base, published, backup, resolution, rebound, logs):
 
 
 def _migrate_content(kind, cid, dest_project, dry, wb_rebind=None,
-                     viewers=None, note="", executor="usuario", filter_perms=None):
+                     viewers=None, note="", executor="usuario"):
     """Prepara el paquete, resuelve sus dependencias y respalda antes de publicar."""
     from .backups import backup_content
     from .permission_cache import _content_perm_invalidate
@@ -359,14 +306,6 @@ def _migrate_content(kind, cid, dest_project, dry, wb_rebind=None,
                         "error": _friendly_error(info, item.name), "deps_published": [],
                         "deps_missing": [], "deps_errors": [], "deps_resolution": resolution,
                         "rebound": rebound, "logs": logs}
-            if filter_perms:
-                try:
-                    update_filter_perms(item.name, filter_perms)
-                except (OSError, ValueError):
-                    logger.warning("No se pudo guardar la metadata de filtros.", exc_info=True)
-                    logs.append({"type": "warning", "msg": "No se pudo guardar la metadata de filtros."})
-                else:
-                    logs.append({"type": "warning", "msg": "Los filtros guardados son metadata de la aplicación."})
         _content_perm_invalidate("dest")
         extras = _apply_prod_extras(dest, endpoint, published, _prod_note(note, executor),
                                     sorted(set(viewers or [])), snapshot)

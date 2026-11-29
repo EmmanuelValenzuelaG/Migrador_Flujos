@@ -6,7 +6,7 @@ from flask import jsonify, request
 from ..core import OperationConflict, logger, operation_guard
 from ..auth import current_user, require_module
 from ..tableau import _dest_ds_full, _dest_users, _download_content, ensure_source_connected, source_catalogue
-from ..workbooks import _ds_repo_id, _migrate_content, _read_twb_bytes, find_workbook_ds_deps, find_workbook_filters, load_filter_perms
+from ..workbooks import _ds_repo_id, _migrate_content, _read_twb_bytes, find_workbook_ds_deps
 from .common import _json_error
 
 bp = Blueprint("workbooks", __name__)
@@ -23,12 +23,9 @@ def api_wb_deps():
     td = tempfile.mkdtemp()
     try:
         s = ensure_source_connected()
-        wbitem = s.workbooks.get_by_id(cid)
         path = _download_content(s, s.workbooks, cid, td, ".twbx", include_extract=True)
         twb_bytes = _read_twb_bytes(path)
         deps = find_workbook_ds_deps(twb_bytes)
-        filters = find_workbook_filters(twb_bytes)
-        saved_fp = load_filter_perms().get(getattr(wbitem, "name", "") or "", {})
         full = _dest_ds_full()               # [{name, project, content_url}]
         by_name = {}
         for d in full:
@@ -68,7 +65,6 @@ def api_wb_deps():
         all_ds = sorted([{"name": d["name"], "project": d["project"], "content_url": d["content_url"]}
                          for d in full], key=lambda x: x["name"].lower())
         return jsonify({"ok": True, "deps": out, "all_datasources": all_ds, "count": len(out),
-                        "filters": filters, "filter_perms": saved_fp,
                         "users": _dest_users()})
     except Exception as e:
         logger.exception("Error dependencias libro")
@@ -106,8 +102,7 @@ def api_wb_migrate():
             return jsonify(_migrate_content("wb", cid, dp, data.get("dry_run", False),
                                             wb_rebind=data.get("wb_rebind"),
                                             viewers=data.get("viewers", []),
-                                            note=data.get("note", ""), executor=ex,
-                                            filter_perms=data.get("filter_perms")))
+                                            note=data.get("note", ""), executor=ex))
     except OperationConflict as e:
         return jsonify({"ok": False, "error_kind": "CONFLICT", "error": str(e)}), 409
     except Exception as e:

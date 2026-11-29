@@ -54,9 +54,6 @@ def validate_request():
             return _invalid(f'Los elementos de {key} deben ser objetos.')
     if any(not isinstance(x, str) for k in ('viewers', 'targets', 'only', 'modules') for x in data.get(k, [])):
         return _invalid('Los identificadores de usuarios deben ser texto.')
-    if 'filter_perms' in data and (not isinstance(data['filter_perms'], dict) or any(
-            not isinstance(v, list) or any(not isinstance(x, str) for x in v) for v in data['filter_perms'].values())):
-        return _invalid('filter_perms debe contener listas de identificadores.')
     if request.path == '/api/patch_display_settings' and 'flow' not in data:
         return
     if request.path not in MIGRATIONS:

@@ -79,7 +79,7 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/login', data={'username': 'x'}).status_code, 400)
 
     def test_rejects_wrong_parameter_types(self):
-        for data in ({'username': []}, {'force': 'false'}, {'viewers': {}}, {'ds_rebind': [1]}, {'viewers': [4]}, {'filter_perms': {'x': 'y'}}):
+        for data in ({'username': []}, {'force': 'false'}, {'viewers': {}}, {'ds_rebind': [1]}, {'viewers': [4]}):
             self.assertEqual(self.client.post('/api/login', json=data).status_code, 400)
 
     def test_session_expiration_header(self):
