@@ -97,3 +97,21 @@ python3 scripts/build_windows_portable.py
 ```
 
 Genera `dist/MigradorDeFlujos-Setup-<versión>.exe` (~15 MB, instalador recomendado) y `dist/MigradorDeFlujos-<versión>-Windows.zip` (~20 MB, alternativa con `Instalar.cmd`) con Python 3.12 embebido para Windows x64 y todas las dependencias ya instaladas: no requiere internet ni permisos de administrador en el equipo destino. En Windows: descomprimir y ejecutar `Instalar.cmd`. Instala en `%LOCALAPPDATA%\Programs\Migrador de Flujos`, crea accesos directos en Inicio y escritorio y lo registra en *Aplicaciones instaladas* del usuario (HKCU). Ver `packaging/windows/LEEME.txt`. Ambos se ejecutan como el usuario (`asInvoker`) y nunca piden administrador. El Setup permite importar la configuración 5.1.1 durante la instalación. Requiere `uv`, `npm` y `makensis` (`brew install makensis`) en el equipo que arma el paquete.
+
+## Repositorio y versiones
+
+El código base vive en el repositorio **privado** [EmmanuelValenzuelaG/Migrador_Flujos](https://github.com/EmmanuelValenzuelaG/Migrador_Flujos), rama `main`. Debe seguir siendo privado: contiene nombres de servidores internos. Ninguna credencial va al repositorio (`.env`, `data/`, `logs/` y `dist/` están en `.gitignore`).
+
+Flujo para cada versión:
+
+1. Trabaja sobre `main` actualizado (`git pull`) y haz commit de los cambios.
+2. Sube la versión en `migrador/core.py`, `frontend/package.json` y `docs/CAMBIOS.md` cuando corresponda.
+3. Verifica: pruebas de Python, `npm run build && npm test` en `frontend` y `python -m migrador --smoke-test`.
+4. `git push`.
+5. Publica el instalador en la Release `v<versión>`:
+
+```sh
+python3 scripts/build_windows_portable.py --publicar
+```
+
+`--publicar` se niega a publicar si hay cambios sin commitear, si `main` local no coincide con GitHub o si el repositorio no es privado. Crea la Release si no existe o reemplaza sus archivos si ya existe. Requiere `gh` con sesión iniciada (`gh auth login`). La descarga para Windows queda en la página de Releases del repositorio.

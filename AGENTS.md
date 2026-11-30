@@ -19,3 +19,5 @@ Fuente de verdad: `SPEC_V6.md`. Léelo completo, junto con `README.md`, antes de
 - Debe funcionar en Windows 11 y macOS: `pathlib`/`os.path`, nada de rutas o comandos de un solo sistema fuera de los scripts de empaquetado.
 - No abras ventanas reales de pywebview ni ejecutes PyInstaller: simula `webview` en tests.
 - No cambies el comportamiento funcional de la migración (simulación obligatoria, respaldos antes de reemplazar, permisos, roles) salvo donde SPEC_V6 lo pide.
+- La base del proyecto es el repositorio privado `EmmanuelValenzuelaG/Migrador_Flujos` (rama `main`). Nunca lo hagas público ni subas `.env`, `data/`, `logs/`, `dist/` ni credenciales. No uses `git push --force`.
+- Para publicar un instalador usa `python3 scripts/build_windows_portable.py --publicar` (ver README, «Repositorio y versiones»); no crees Releases a mano.

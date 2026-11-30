@@ -7,8 +7,12 @@ Contenido del ZIP resultante (dist/MigradorDeFlujos-<versión>-Windows.zip):
   payload/app/                 código del migrador (migrador/, templates/, static/)
   payload/Desinstalar.cmd, migrador.ico
 
-Uso:  python3 scripts/build_windows_portable.py
-Requiere uv (ruedas win_amd64), npm (interfaz) y makensis (brew install makensis) para los .exe.\nGenera también dist/MigradorDeFlujos-Setup-<versión>.exe (instalador por usuario, sin administrador).
+Genera también dist/MigradorDeFlujos-Setup-<versión>.exe (instalador por usuario, sin administrador).
+
+Uso:  python3 scripts/build_windows_portable.py              (solo arma dist/)
+      python3 scripts/build_windows_portable.py --publicar   (arma y sube a la Release v<versión> en GitHub)
+Requiere uv (ruedas win_amd64), npm (interfaz) y makensis (brew install makensis).
+--publicar requiere gh con sesión iniciada y que todo esté commiteado y subido a origin/main.
 """
 from __future__ import annotations
 
@@ -75,7 +79,45 @@ def install_wheel(wheel: Path, site: Path):
             target.write_bytes(archive.read(member))
 
 
+REPO = "EmmanuelValenzuelaG/Migrador_Flujos"
+
+
+def _output(*args):
+    return subprocess.run(list(map(str, args)), cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def check_publishable():
+    """La Release debe salir de un commit que ya esté en GitHub: nada sin commitear ni sin subir."""
+    if _output("git", "status", "--porcelain", "--untracked-files=no"):
+        raise SystemExit("Hay cambios sin commitear. Haz commit y push antes de publicar.")
+    local = _output("git", "rev-parse", "HEAD")
+    remote = _output("gh", "api", f"repos/{REPO}/commits/main", "--jq", ".sha")
+    if local != remote:
+        raise SystemExit("Tu main local no coincide con GitHub (origin/main). Haz push o pull antes de publicar.")
+    if _output("gh", "repo", "view", REPO, "--json", "visibility", "--jq", ".visibility") != "PRIVATE":
+        raise SystemExit("El repositorio debe ser privado. No se publicó nada.")
+
+
+def publish(app_version, files):
+    tag = f"v{app_version}"
+    exists = subprocess.run(["gh", "release", "view", tag, "--repo", REPO], cwd=ROOT,
+                            capture_output=True).returncode == 0
+    if exists:
+        run("gh", "release", "upload", tag, *files, "--repo", REPO, "--clobber")
+    else:
+        notes = ("Instalador para Windows 11, sin permisos de administrador. Descarga "
+                 f"MigradorDeFlujos-Setup-{app_version}.exe y ejecútalo; instala encima de la versión "
+                 "anterior y conserva los datos. Si el equipo bloquea los .exe, usa el .zip y ejecuta "
+                 "Instalar.cmd. Cambios en docs/CAMBIOS.md.")
+        run("gh", "release", "create", tag, *files, "--repo", REPO, "--target", "main",
+            "--title", f"Migrador de Flujos {app_version}", "--notes", notes)
+    print(f"Publicado: https://github.com/{REPO}/releases/tag/{tag}")
+
+
 def main():
+    publicar = "--publicar" in sys.argv[1:]
+    if publicar:
+        check_publishable()
     app_version = version()
     shutil.rmtree(BUILD / "payload", ignore_errors=True)
     wheels = BUILD / "wheels"
@@ -133,6 +175,8 @@ def main():
             if path.is_file():
                 archive.write(path, f"{folder}/payload/{path.relative_to(payload).as_posix()}")
     print(f"Listo: {output} ({output.stat().st_size / 1_048_576:.1f} MB)")
+    if publicar:
+        publish(app_version, [setup, output])
 
 
 if __name__ == "__main__":
