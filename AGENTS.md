@@ -21,3 +21,4 @@ Fuente de verdad: `SPEC_V6.md`. Léelo completo, junto con `README.md`, antes de
 - No cambies el comportamiento funcional de la migración (simulación obligatoria, respaldos antes de reemplazar, permisos, roles) salvo donde SPEC_V6 lo pide.
 - La base del proyecto es el repositorio privado `EmmanuelValenzuelaG/Migrador_Flujos` (rama `main`). Nunca lo hagas público ni subas `.env`, `data/`, `logs/`, `dist/` ni credenciales. No uses `git push --force`.
 - Para publicar un instalador usa `python3 scripts/build_windows_portable.py --publicar` (ver README, «Repositorio y versiones»); no crees Releases a mano.
+- Trabajo en conjunto con Claude Code: roles, formato de encargo y de reporte en `docs/COLABORACION.md`. Codex implementa y verifica; Claude coordina, diagnostica el entorno real, revisa e integra (commit, push, Releases). Si te piden algo directamente y `git status` muestra cambios sin commitear, detente y avisa.
