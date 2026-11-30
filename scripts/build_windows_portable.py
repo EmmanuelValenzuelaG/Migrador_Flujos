@@ -11,6 +11,9 @@ Genera también dist/MigradorDeFlujos-Setup-<versión>.exe (instalador por usuar
 
 Uso:  python3 scripts/build_windows_portable.py              (solo arma dist/)
       python3 scripts/build_windows_portable.py --publicar   (arma y sube a la Release v<versión> en GitHub)
+      python3 scripts/build_windows_portable.py --con-claves (instalador especial con las claves del Llavero
+                                                               de este equipo; NUNCA se publica)
+Todos los instaladores incluyen packaging/empresa.env (configuración de empresa sin claves).
 Requiere uv (ruedas win_amd64), npm (interfaz) y makensis (brew install makensis).
 --publicar requiere gh con sesión iniciada y que todo esté commiteado y subido a origin/main.
 """
@@ -86,6 +89,42 @@ def _output(*args):
     return subprocess.run(list(map(str, args)), cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
 
 
+def write_initial_credentials(target: Path):
+    """Copia la clave de Oracle y los PAT del almacén seguro de ESTE equipo al instalador especial.
+
+    Corre en un proceso aparte con el Python del proyecto; los valores nunca se imprimen."""
+    code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from migrador.config import write_env\n"
+        "from migrador.secret_store import system_secret_store\n"
+        "store = system_secret_store()\n"
+        "if store is None: sys.exit('No se pudo abrir el almacén seguro (Llavero) de este equipo.')\n"
+        "keys = ('ORA_PASSWORD', 'SOURCE_PAT_VALUE', 'DEST_PAT_VALUE')\n"
+        "values = {key: store.get(key) for key in keys}\n"
+        "missing = [key for key, value in values.items() if not value]\n"
+        "if missing: sys.exit('Faltan en el almacén seguro: ' + ', '.join(missing))\n"
+        "write_env(Path(sys.argv[1]), values)\n")
+    venv = ROOT / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    python = venv if venv.is_file() else Path(sys.executable)
+    subprocess.run([str(python), "-c", code, str(target)], cwd=ROOT, check=True)
+
+
+def check_payload(app_dir: Path):
+    """Falla el armado si falta algo que la app necesita para mostrar la interfaz."""
+    import json
+    manifest = app_dir / "static" / "vue" / ".vite" / "manifest.json"
+    if not manifest.is_file():
+        raise SystemExit("Falta static/vue/.vite/manifest.json en el instalador: la interfaz no cargaría.")
+    entry = json.loads(manifest.read_text(encoding="utf-8"))["index.html"]
+    for asset in [entry["file"], *entry.get("css", [])]:
+        if not (app_dir / "static" / "vue" / asset).is_file():
+            raise SystemExit(f"Falta static/vue/{asset} en el instalador: la interfaz no cargaría.")
+    for name in ("templates/login.html", "templates/vue.html"):
+        if not (app_dir / name).is_file():
+            raise SystemExit(f"Falta {name} en el instalador.")
+
+
 def check_publishable():
     """La Release debe salir de un commit que ya esté en GitHub: nada sin commitear ni sin subir."""
     if _output("git", "status", "--porcelain", "--untracked-files=no"):
@@ -116,6 +155,9 @@ def publish(app_version, files):
 
 def main():
     publicar = "--publicar" in sys.argv[1:]
+    con_claves = "--con-claves" in sys.argv[1:]
+    if publicar and con_claves:
+        raise SystemExit("El instalador con claves nunca se publica. Usa --con-claves sin --publicar.")
     if publicar:
         check_publishable()
     app_version = version()
@@ -146,9 +188,15 @@ def main():
         install_wheel(wheel, site)
 
     app_dir.mkdir(parents=True)
-    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", ".vite")
+    # OJO: no excluir static/vue/.vite: su manifest.json es lo que carga la interfaz.
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
     for name in ("migrador", "templates", "static"):
         shutil.copytree(ROOT / name, app_dir / name, ignore=ignore)
+    check_payload(app_dir)
+    shutil.copy2(ROOT / "packaging" / "empresa.env", app_dir / "empresa.env")
+    credentials = app_dir / "credenciales-iniciales.env"
+    if con_claves:
+        write_initial_credentials(credentials)
 
     templates = ROOT / "packaging" / "windows"
     shutil.copy2(ROOT / "packaging" / "migrador.ico", payload / "migrador.ico")
@@ -160,11 +208,19 @@ def main():
     icon = ROOT / "packaging" / "migrador.ico"
     run("makensis", "-V2", f"-DVERSION={app_version}", f"-DICON={icon}",
         f"-DOUTFILE={payload / 'Migrador de Flujos.exe'}", nsis / "launcher.nsi")
-    setup = DIST / f"MigradorDeFlujos-Setup-{app_version}.exe"
+    suffix = "-CON-CLAVES" if con_claves else ""
+    setup = DIST / f"MigradorDeFlujos-Setup-{app_version}{suffix}.exe"
     setup.unlink(missing_ok=True)
-    run("makensis", "-V2", f"-DVERSION={app_version}", f"-DPAYLOAD={payload}", f"-DOUTFILE={setup}",
-        nsis / "setup.nsi")
+    try:
+        run("makensis", "-V2", f"-DVERSION={app_version}", f"-DPAYLOAD={payload}", f"-DOUTFILE={setup}",
+            nsis / "setup.nsi")
+    finally:
+        credentials.unlink(missing_ok=True)  # no dejar claves en build/
     print(f"Listo: {setup} ({setup.stat().st_size / 1_048_576:.1f} MB)")
+    if con_claves:
+        print("ATENCIÓN: este instalador contiene la clave de Oracle y los PAT. No lo subas a GitHub ni lo "
+              "compartas por correo; cópialo directo al equipo y bórralo después de instalar.")
+        return
     folder = f"MigradorDeFlujos-{app_version}-Windows"
     output = DIST / f"{folder}.zip"
     output.unlink(missing_ok=True)

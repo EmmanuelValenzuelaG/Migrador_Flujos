@@ -15,6 +15,7 @@ Fuente de verdad: `SPEC_V6.md`. Léelo completo, junto con `README.md`, antes de
 ## Reglas
 - **Nunca** leas, crees ni modifiques `.env` real, `data/` ni `logs/`. No existen en esta copia y así debe seguir. Usa `.env.example` y fixtures en tests.
 - Nunca escribas PATs, contraseñas Oracle ni secretos en disco (salvo el almacén seguro del sistema vía keyring), logs, respuestas de la API ni mensajes de error. En tests usa un almacén de secretos en memoria: nunca toques el llavero real.
+- Excepción autorizada el 30-11-2026 para el instalador especial del usuario. Puede incluir `credenciales-iniciales.env` en texto plano. En el primer arranque la app importa los secretos al almacén seguro y borra el archivo. Si el almacén falla, conserva el archivo y usa las claves pendientes solo en memoria. El archivo nunca va al repositorio ni a una Release.
 - Código en inglés o español según el archivo existente (mantén el estilo del módulo); TODO texto visible al usuario en español.
 - Debe funcionar en Windows 11 y macOS: `pathlib`/`os.path`, nada de rutas o comandos de un solo sistema fuera de los scripts de empaquetado.
 - No abras ventanas reales de pywebview ni ejecutes PyInstaller: simula `webview` en tests.

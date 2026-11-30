@@ -1,5 +1,11 @@
 # Cambios principales
 
+## 6.1.1 (estable)
+
+- Corrige el instalador de Windows: no incluía `static/vue/.vite/manifest.json` y, después de iniciar sesión, la app mostraba «La interfaz no está compilada. Ejecuta npm run build». El armado ahora verifica que la interfaz esté completa antes de generar el instalador.
+- Todos los instaladores traen la configuración de empresa sin claves (`packaging/empresa.env`): servidores de Tableau, conexión y usuario de Oracle y roles. Solo completan valores vacíos; nunca reemplazan lo que se cambió en el equipo.
+- Instalador especial con claves (`--con-claves`): lo arma el usuario con las claves del almacén seguro de su equipo, nunca se publica, y en el primer arranque la app mueve las claves al Administrador de credenciales y borra el archivo.
+
 ## 6.1.0
 
 - Paquetes grandes: los extractos (.hyper) se copian por bloques de 1 MB, sin cargarlos completos en memoria y sin volver a comprimirlos. La lectura sigue validando el CRC.

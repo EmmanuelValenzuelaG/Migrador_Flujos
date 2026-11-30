@@ -41,3 +41,6 @@ packaging/migrador.ico
 packaging/migrador.icns
 codex_last.txt
 codex_run.log
+
+# Claves del instalador especial: nunca al repositorio
+credenciales-iniciales.env

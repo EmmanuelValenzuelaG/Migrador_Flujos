@@ -126,11 +126,20 @@ def canonical_secret(key):
     return "ORA_PASSWORD" if key == "ORACLE_PASSWORD" else key
 
 
+def _secret_candidates(raw):
+    secrets = {}
+    for key in ("ORA_PASSWORD", "ORACLE_PASSWORD", "SOURCE_PAT_VALUE", "DEST_PAT_VALUE"):
+        if value := raw.get(key):
+            secrets.setdefault(canonical_secret(key), value)
+    return secrets
+
+
 class RuntimeConfig:
     def __init__(self, path, store=None):
         self.path = Path(path)
         self.store = store
         self.legacy_fallback = {}
+        self.company_defaults = {}
         self.values = {}
         self.imported_legacy = False
         self.migrated_secrets = False
@@ -163,16 +172,9 @@ class RuntimeConfig:
         if self.path.exists() and legacy_path.resolve() == self.path.resolve():
             return []
         raw = read_env(legacy_path)
-        current = read_env(self.path) if self.path.is_file() else {}
+        ordinary = self._missing_ordinary(raw, read_env(self.path))
         resolved = self.values or self.refresh()
-        ordinary = {key: value for key, value in raw.items()
-                    if key not in SECRET_FIELDS and value and not (current.get(key) or "").strip()}
-        secrets = {}
-        for key in ("ORA_PASSWORD", "ORACLE_PASSWORD", "SOURCE_PAT_VALUE", "DEST_PAT_VALUE"):
-            canonical = canonical_secret(key)
-            value = raw.get(key)
-            if value and canonical not in secrets and not resolved.get(canonical):
-                secrets[canonical] = value
+        secrets = {key: value for key, value in _secret_candidates(raw).items() if not resolved.get(key)}
         if secrets and self.store is None:
             raise RuntimeError("El almacén seguro del sistema no está disponible para guardar las claves.")
         for key, value in secrets.items():
@@ -186,6 +188,56 @@ class RuntimeConfig:
         self.imported_legacy = self.imported_legacy or bool(imported)
         self.refresh()
         return imported
+
+    @staticmethod
+    def _missing_ordinary(raw, current):
+        return {key: value for key, value in raw.items()
+                if key not in SECRET_FIELDS and value and not (current.get(key) or "").strip()}
+
+    def apply_company_defaults(self, path):
+        if path.is_symlink() or not path.is_file():
+            return
+        current = read_env(self.path)
+        defaults = self._missing_ordinary(read_env(path), current)
+        if any(current.get(key) for key in SECRET_FIELDS):
+            # Si quedaron credenciales en el archivo, evita copiarlas al temporal de write_env.
+            self.company_defaults = defaults
+        elif defaults:
+            write_env(self.path, defaults)
+
+    def import_initial_credentials(self, path):
+        """Importa las claves del instalador y devuelve el aviso de arranque si hace falta."""
+        try:
+            if path.is_symlink() or not path.is_file():
+                return None
+            raw = read_env(path)
+        except (OSError, UnicodeError):
+            return "No se pudo leer el archivo de credenciales iniciales."
+
+        for key in SECRET_FIELDS:
+            remember_secret(raw.get(key))
+        unavailable = self.store is None
+        effective = {}
+        for key, value in _secret_candidates(raw).items():
+            try:
+                secured = self.store.get(key) if self.store is not None else None
+                if not secured and self.store is not None:
+                    self.store.set(key, value)
+                    self.migrated_secrets = True
+                effective[key] = secured or value
+            except Exception:
+                unavailable = True
+                effective[key] = self.values.get(key) or value
+        if unavailable:
+            for key, value in effective.items():
+                self.legacy_fallback.setdefault(key, value)
+            return ("No se pudo completar el guardado de las credenciales iniciales en el almacén seguro. "
+                    "Se conservó el archivo y las claves pendientes se usarán solo en esta ejecución.")
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            return "No se pudo borrar el archivo de credenciales iniciales."
+        return None
 
     def _migrate_secrets(self, source):
         raw = read_env(source)
@@ -211,7 +263,9 @@ class RuntimeConfig:
         self.legacy_fallback.update(plaintext)
 
     def refresh(self):
-        values = {**os.environ, **{k: v for k, v in read_env(self.path).items() if v is not None}}
+        current = read_env(self.path)
+        values = {**os.environ, **{k: v for k, v in current.items() if v is not None}}
+        values.update(self._missing_ordinary(self.company_defaults, current))
         for key in SECRET_FIELDS:
             if not values.get(key):
                 values[key] = self.legacy_fallback.get(key) or os.environ.get(key, "")

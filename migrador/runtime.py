@@ -8,7 +8,7 @@ from .config import RuntimeConfig
 from .core import __version__, create_app
 from .logging_setup import configure_logging, logger
 from .graph import configure_graph_cache
-from .paths import migrate_directories
+from .paths import exe_dir, migrate_directories
 from .secret_store import system_secret_store
 from .tls import configure_tls
 
@@ -41,20 +41,25 @@ def import_previous_installation(config, root, folder):
     return fields, copied
 
 
-def prepare_runtime(root, legacy, *, explicit_import=False):
+def prepare_runtime(root, legacy, *, explicit_import=False, bundle_dir=None):
     root, legacy = Path(root), Path(legacy)
+    bundle_dir = exe_dir() if bundle_dir is None else Path(bundle_dir)
     config = RuntimeConfig(root / ".env", system_secret_store())
-    values = config.load(legacy / ".env")
+    config.load(legacy / ".env")
     import_error = None
     if explicit_import and not config.imported_legacy:
         # La casilla del instalador o --importar: completa lo que falte aunque ya exista configuración.
         try:
             config.import_legacy(legacy / ".env")
-            values = config.values
         except (OSError, RuntimeError) as exc:
             import_error = exc
+    config.apply_company_defaults(bundle_dir / "empresa.env")
+    credentials_warning = config.import_initial_credentials(bundle_dir / "credenciales-iniciales.env")
+    values = config.refresh()
     migrated = migrate_directories(legacy, root, force=explicit_import)
     configure_logging(root / "logs")
+    if credentials_warning:
+        logger.warning(credentials_warning)
     if import_error is not None:
         logger.warning("No se pudo importar la configuración de %s: %s", legacy, import_error)
     if config.imported_legacy:
