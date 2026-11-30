@@ -152,6 +152,41 @@ class RuntimeConfig:
             logger.warning("Almacén seguro no disponible. Se leerán credenciales de la configuración existente.")
         return self.refresh()
 
+    def import_legacy(self, legacy_path):
+        """Completa esta configuración con la de una instalación 5.1.1.
+
+        Solo rellena lo que falta: nunca pisa un valor existente ni modifica el
+        archivo de origen. Las claves van al almacén seguro. Devuelve los campos importados."""
+        legacy_path = Path(legacy_path)
+        if not legacy_path.is_file() or legacy_path.is_symlink():
+            raise FileNotFoundError("No se encontró el archivo .env de la versión anterior.")
+        if self.path.exists() and legacy_path.resolve() == self.path.resolve():
+            return []
+        raw = read_env(legacy_path)
+        current = read_env(self.path) if self.path.is_file() else {}
+        resolved = self.values or self.refresh()
+        ordinary = {key: value for key, value in raw.items()
+                    if key not in SECRET_FIELDS and value and not (current.get(key) or "").strip()}
+        secrets = {}
+        for key in ("ORA_PASSWORD", "ORACLE_PASSWORD", "SOURCE_PAT_VALUE", "DEST_PAT_VALUE"):
+            canonical = canonical_secret(key)
+            value = raw.get(key)
+            if value and canonical not in secrets and not resolved.get(canonical):
+                secrets[canonical] = value
+        if secrets and self.store is None:
+            raise RuntimeError("El almacén seguro del sistema no está disponible para guardar las claves.")
+        for key, value in secrets.items():
+            remember_secret(value)
+            self.store.set(key, value)
+        if ordinary:
+            write_env(self.path, ordinary)
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path.with_name(".configuracion-v5-importada").touch()
+        imported = sorted([*ordinary, *secrets])
+        self.imported_legacy = self.imported_legacy or bool(imported)
+        self.refresh()
+        return imported
+
     def _migrate_secrets(self, source):
         raw = read_env(source)
         plaintext = {key: raw[key] for key in SECRET_FIELDS if raw.get(key)}

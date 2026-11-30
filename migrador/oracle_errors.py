@@ -26,8 +26,8 @@ def describe_oracle_error(exc, dsn=""):
     text = " ".join(str(error) for error in errors)
     if not (dsn or "").strip() or "Oracle no configurado" in text:
         return ("ORACLE_NOT_CONFIGURED",
-                "Oracle no está configurado en este equipo. Importa la configuración de la versión 5.1.1 "
-                "(opción --importar o casilla del instalador) o completa ORA_USER, ORA_PASSWORD y ORA_TNS_ALIAS.")
+                "Oracle no está configurado en este equipo. Pulsa «Importar configuración de la versión 5.1.1» "
+                "y elige la carpeta donde está instalada la versión anterior.")
     if any(isinstance(error, socket.gaierror) for error in errors) or "getaddrinfo" in text \
             or "nodename nor servname" in text or "Name or service not known" in text:
         return ("ORACLE_HOST_NOT_FOUND",

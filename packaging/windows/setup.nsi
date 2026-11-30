@@ -85,7 +85,7 @@ Section /o "Importar configuración de la versión 5.1.1" SecImport
 SectionEnd
 
 LangString DESC_App ${LANG_SPANISH} "El Migrador de Flujos con su propio Python. Crea accesos directos en Inicio y en el escritorio."
-LangString DESC_Import ${LANG_SPANISH} "Copia .env, respaldos y preferencias de tu instalación 5.1.1 la primera vez que se abre."
+LangString DESC_Import ${LANG_SPANISH} "Copia la configuración, los respaldos y las preferencias de tu instalación 5.1.1. Si ya habías abierto esta versión, completa solo lo que falte (no reemplaza nada). Deja marcada «Abrir» al final para que se aplique."
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} $(DESC_App)
   !insertmacro MUI_DESCRIPTION_TEXT ${SecImport} $(DESC_Import)

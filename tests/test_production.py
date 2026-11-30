@@ -43,7 +43,8 @@ class ProductionTests(unittest.TestCase):
 
     def test_all_api_routes_reject_anonymous(self):
         client = app.test_client()
-        public = {'api_login', 'api_logout', 'api_me'}
+        # api_setup_status solo dice si falta configurar Oracle (sin datos ni secretos).
+        public = {'api_login', 'api_logout', 'api_me', 'api_setup_status'}
         for rule in app.url_map.iter_rules():
             if not rule.rule.startswith('/api/') or rule.endpoint.rsplit('.', 1)[-1] in public:
                 continue

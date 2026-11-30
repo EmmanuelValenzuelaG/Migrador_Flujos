@@ -27,12 +27,36 @@ def _signing_key(root):
     return value
 
 
-def prepare_runtime(root, legacy):
+def import_previous_installation(config, root, folder):
+    """Importa a pedido una instalación 5.1.1: completa la configuración y copia sus datos.
+
+    Devuelve (campos importados, carpetas copiadas). Nunca pisa valores ni archivos existentes."""
+    folder = Path(folder)
+    if not (folder / ".env").is_file():
+        raise FileNotFoundError(
+            "En esa carpeta no está la configuración de la versión 5.1.1 (archivo .env). "
+            "Elige la carpeta donde está instalada la versión anterior.")
+    fields = config.import_legacy(folder / ".env")
+    copied = migrate_directories(folder, Path(root), force=True)
+    return fields, copied
+
+
+def prepare_runtime(root, legacy, *, explicit_import=False):
     root, legacy = Path(root), Path(legacy)
     config = RuntimeConfig(root / ".env", system_secret_store())
     values = config.load(legacy / ".env")
-    migrated = migrate_directories(legacy, root)
+    import_error = None
+    if explicit_import and not config.imported_legacy:
+        # La casilla del instalador o --importar: completa lo que falte aunque ya exista configuración.
+        try:
+            config.import_legacy(legacy / ".env")
+            values = config.values
+        except (OSError, RuntimeError) as exc:
+            import_error = exc
+    migrated = migrate_directories(legacy, root, force=explicit_import)
     configure_logging(root / "logs")
+    if import_error is not None:
+        logger.warning("No se pudo importar la configuración de %s: %s", legacy, import_error)
     if config.imported_legacy:
         logger.info("Configuración importada desde la instalación anterior.")
     if config.migrated_secrets:

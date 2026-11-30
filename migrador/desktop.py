@@ -21,10 +21,31 @@ from .tableau import close_tableau_sessions
 
 
 class NativeBridge:
-    def __init__(self, root, file_dialog):
+    def __init__(self, root, file_dialog, importer=None):
         self._root = Path(root)
         self._file_dialog = file_dialog
+        self._importer = importer
         self._window = None
+
+    def import_previous(self):
+        """Pantalla de ingreso: elige la carpeta de la 5.1.1 e importa su configuración."""
+        if self._importer is None:
+            return {"ok": False, "error": "La importación no está disponible en esta ventana."}
+        result = self._window.create_file_dialog(self._file_dialog.FOLDER)
+        if not result:
+            return {"ok": False, "cancelled": True}
+        try:
+            fields, copied = self._importer(result[0])
+        except FileNotFoundError as exc:
+            return {"ok": False, "error": str(exc)}
+        except Exception:
+            logger.exception("Falló la importación de la versión anterior.")
+            return {"ok": False, "error": "No se pudo importar la configuración. El detalle quedó en la bitácora."}
+        if not fields and not copied:
+            return {"ok": True, "message": "La configuración ya estaba completa: no había nada nuevo que importar."}
+        logger.info("Configuración de la versión anterior importada (%d campo(s)).", len(fields))
+        return {"ok": True, "message": f"Listo: se importó la configuración de la versión anterior "
+                                       f"({len(fields)} campo(s)). Ya puedes ingresar."}
 
     def pick_folder(self):
         result = self._window.create_file_dialog(self._file_dialog.FOLDER)
@@ -131,13 +152,27 @@ def local_server(app, port):
             close_oracle_pool()
 
 
+def _importer(app, root):
+    def run(folder):
+        from .auth import _reload_runtime_config
+        from .core import operation_guard
+        from .runtime import import_previous_installation
+
+        config = app.extensions["migrador_config"]
+        with operation_guard("__configuration__"):
+            fields, copied = import_previous_installation(config, root, folder)
+            _reload_runtime_config(config.values)
+        return fields, copied
+    return run
+
+
 def run_desktop(app, root, port, publish_port):
     import webview
 
     app.config["DESKTOP"] = True
     with local_server(app, port) as (url, _):
         publish_port(int(url.rsplit(":", 1)[1]))
-        bridge = NativeBridge(root, webview.FileDialog)
+        bridge = NativeBridge(root, webview.FileDialog, importer=_importer(app, root))
         bridge._window = webview.create_window(
             APP_NAME, url, width=1360, height=860, min_size=(1100, 700), js_api=bridge)
         options = {"gui": "edgechromium"} if platform.system() == "Windows" else {}

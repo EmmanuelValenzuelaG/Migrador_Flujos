@@ -27,7 +27,8 @@ def main(argv=None):
     root = user_root()
     try:
         with instance_lock(root) as publish_port:
-            app, config = prepare_runtime(root, Path(args.importar).expanduser() if args.importar else exe_dir())
+            app, config = prepare_runtime(root, Path(args.importar).expanduser() if args.importar else exe_dir(),
+                                          explicit_import=bool(args.importar))
             port = args.port
             if port is None:
                 port = int(config.get("FLOW_PORT") or (55480 if args.browser else 0))

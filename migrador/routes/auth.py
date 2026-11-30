@@ -33,6 +33,14 @@ def login_page():
 
 
 
+@bp.route("/api/setup_status")
+def api_setup_status():
+    """Sin sesión: solo indica si falta configurar Oracle (para ofrecer la importación)."""
+    from ..auth import ORA
+    return jsonify({"ok": True, "oracle_configured": bool(ORA.get("dsn") and ORA.get("user"))})
+
+
+
 @bp.route("/api/login", methods=["POST"])
 def api_login():
     data = request.json or {}

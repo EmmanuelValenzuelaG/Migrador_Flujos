@@ -71,11 +71,14 @@ def _copy_legacy_file(source, destination, *, sanitize=False):
         Path(temporary).unlink(missing_ok=True)
 
 
-def migrate_directories(legacy, root):
-    """Copia archivos de la instalación anterior una vez y conserva los destinos existentes."""
+def migrate_directories(legacy, root, *, force=False):
+    """Copia archivos de la instalación anterior una vez y conserva los destinos existentes.
+
+    Con ``force`` (importación pedida explícitamente) se ignora la marca de "ya importado";
+    los archivos que ya existen en el destino nunca se reemplazan."""
     legacy, root = Path(legacy), Path(root)
     marker = root / ".archivos-v5-importados"
-    if legacy.resolve() == root.resolve() or marker.exists():
+    if legacy.resolve() == root.resolve() or (marker.exists() and not force):
         return []
     migrated = []
     for name in ("data", "logs"):
