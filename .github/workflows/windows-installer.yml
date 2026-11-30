@@ -1,8 +1,8 @@
 name: Instalador Windows
 
+# Solo manual: el instalador oficial se arma localmente con scripts/build_windows_portable.py
+# y se adjunta a la Release. Así crear una Release no dispara una segunda compilación.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
