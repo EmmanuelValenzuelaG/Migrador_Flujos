@@ -1,6 +1,11 @@
 # Cambios principales
 
-## 6.1.1 (estable)
+## 6.1.2 (estable)
+
+- Puerto ocupado: si el puerto configurado (`FLOW_PORT`, por ejemplo el 55480 que trae la 5.1.1) o el de `--port` está en uso, la app prueba los 9 siguientes y, si tampoco están libres, usa uno libre que asigna el sistema. Lo anota en la bitácora.
+- En Windows el puerto se reserva en modo exclusivo: antes Waitress podía compartir un puerto ya ocupado por otro programa en vez de avisar.
+
+## 6.1.1
 
 - Corrige el instalador de Windows: no incluía `static/vue/.vite/manifest.json` y, después de iniciar sesión, la app mostraba «La interfaz no está compilada. Ejecuta npm run build». El armado ahora verifica que la interfaz esté completa antes de generar el instalador.
 - Todos los instaladores traen la configuración de empresa sin claves (`packaging/empresa.env`): servidores de Tableau, conexión y usuario de Oracle y roles. Solo completan valores vacíos; nunca reemplazan lo que se cambió en el equipo.

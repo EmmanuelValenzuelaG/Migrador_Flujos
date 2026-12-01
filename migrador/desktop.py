@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import socket
 import subprocess
 from threading import Event, Thread
 from time import monotonic
@@ -118,12 +119,55 @@ def _wait_ready(url, exited):
     raise RuntimeError("El servidor local no respondió durante el arranque.")
 
 
+HOST = "127.0.0.1"
+PORT_ATTEMPTS = 10
+
+
+def _try_bind(port):
+    """Reserva el puerto en exclusiva o devuelve None si está ocupado o reservado."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+        if exclusive is not None:
+            # Windows: sin esto Waitress usa SO_REUSEADDR y podría compartir un puerto ya ocupado.
+            sock.setsockopt(socket.SOL_SOCKET, exclusive, 1)
+        sock.bind((HOST, port))
+        sock.listen(1024)
+        return sock
+    except OSError:
+        sock.close()
+        return None
+
+
+def bind_local_socket(port):
+    """Usa el puerto pedido; si está ocupado prueba los siguientes y, si no, uno libre del sistema."""
+    if port:
+        for candidate in range(port, min(port + PORT_ATTEMPTS, 65536)):
+            sock = _try_bind(candidate)
+            if sock is not None:
+                if candidate != port:
+                    logger.warning("El puerto %s está ocupado; se usa el %s.", port, candidate)
+                return sock
+    sock = _try_bind(0)
+    if sock is None:
+        raise RuntimeError("No hay un puerto local disponible para iniciar el Migrador de Flujos.")
+    if port:
+        logger.warning("Los puertos %s a %s están ocupados; se usa el %s.", port,
+                       min(port + PORT_ATTEMPTS, 65536) - 1, sock.getsockname()[1])
+    return sock
+
+
 @contextmanager
 def local_server(app, port):
     channels = {}
-    server = create_server(app, map=channels, host="127.0.0.1", port=port, threads=16,
-                           channel_timeout=900, asyncore_loop_timeout=0.25)
-    url = f"http://127.0.0.1:{server.effective_port}"
+    sock = bind_local_socket(port)
+    try:
+        server = create_server(app, map=channels, sockets=[sock], threads=16,
+                               channel_timeout=900, asyncore_loop_timeout=0.25)
+    except Exception:
+        sock.close()
+        raise
+    url = f"http://{HOST}:{server.effective_port}"
     exited = Event()
 
     def serve():

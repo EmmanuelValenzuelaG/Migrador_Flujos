@@ -125,8 +125,10 @@ class DesktopTests(unittest.TestCase):
         with patch.dict(sys.modules, webview=webview),                 patch.object(desktop, "create_server", return_value=server) as serve,                 patch.object(desktop, "_wait_ready") as ready,                 patch.object(desktop, "close_tableau_sessions", side_effect=lambda: events.append("tableau")),                 patch.object(desktop, "close_oracle_pool", side_effect=lambda: events.append("oracle")),                 patch("platform.system", return_value="Windows"):
             publish = Mock()
             desktop.run_desktop(app, self.root, 0, publish)
-        self.assertEqual(serve.call_args.kwargs["host"], "127.0.0.1")
-        self.assertEqual(serve.call_args.kwargs["port"], 0)
+        listening = serve.call_args.kwargs["sockets"][0]
+        self.assertEqual(listening.getsockname()[0], "127.0.0.1")
+        self.assertNotIn("port", serve.call_args.kwargs)
+        listening.close()
         self.assertEqual(ready.call_args.args[0], "http://127.0.0.1:61999")
         publish.assert_called_once_with(61999)
         self.assertEqual(webview.create_window.call_args.args,
@@ -136,6 +138,60 @@ class DesktopTests(unittest.TestCase):
         webview.start.assert_called_once_with(gui="edgechromium")
         server.task_dispatcher.shutdown.assert_called_once()
         self.assertEqual(events, ["ventana", "waitress", "tableau", "oracle"])
+
+    def test_busy_port_falls_back_to_next_free_port(self):
+        busy = desktop._try_bind(0)
+        port = busy.getsockname()[1]
+        try:
+            with self.assertLogs("FlowMigrator", level="WARNING") as logs:
+                sock = desktop.bind_local_socket(port)
+            try:
+                self.assertNotEqual(sock.getsockname()[1], port)
+                self.assertEqual(sock.getsockname()[0], "127.0.0.1")
+            finally:
+                sock.close()
+            self.assertIn(f"El puerto {port} está ocupado", "\n".join(logs.output))
+        finally:
+            busy.close()
+
+    def test_free_requested_port_is_used_and_zero_lets_system_choose(self):
+        probe = desktop._try_bind(0)
+        port = probe.getsockname()[1]
+        probe.close()
+        sock = desktop.bind_local_socket(port)
+        self.assertEqual(sock.getsockname()[1], port)
+        sock.close()
+        sock = desktop.bind_local_socket(0)
+        self.assertGreater(sock.getsockname()[1], 0)
+        sock.close()
+
+    def test_all_candidates_busy_uses_system_port(self):
+        real = desktop._try_bind
+        calls = []
+
+        def fake(port):
+            calls.append(port)
+            return None if port else real(0)
+
+        with patch.object(desktop, "_try_bind", side_effect=fake), self.assertLogs("FlowMigrator", level="WARNING"):
+            sock = desktop.bind_local_socket(55480)
+        try:
+            self.assertEqual(calls, list(range(55480, 55490)) + [0])
+            self.assertGreater(sock.getsockname()[1], 0)
+        finally:
+            sock.close()
+
+    def test_local_server_serves_on_fallback_port(self):
+        busy = desktop._try_bind(0)
+        port = busy.getsockname()[1]
+        app = create_app({"FLOW_DATA_DIR": self.root})
+        try:
+            with patch.object(desktop, "close_tableau_sessions"), patch.object(desktop, "close_oracle_pool"), \
+                    patch.object(desktop, "stop_graph"), self.assertLogs("FlowMigrator", level="WARNING"):
+                with desktop.local_server(app, port) as (url, _):
+                    self.assertNotEqual(int(url.rsplit(":", 1)[1]), port)
+        finally:
+            busy.close()
 
     def test_bridge_rejects_outside_paths_and_saves_only_generated_downloads(self):
         downloads, backups = self.root / "downloads", self.root / "data" / "backups"

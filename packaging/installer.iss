@@ -1,7 +1,7 @@
 ; Instalador de Windows para el Migrador de Flujos (Inno Setup 6).
-; Se compila en GitHub Actions: iscc /DAppVersion=6.1.1 packaging\installer.iss
+; Se compila en GitHub Actions: iscc /DAppVersion=6.1.2 packaging\installer.iss
 #ifndef AppVersion
-  #define AppVersion "6.1.1"
+  #define AppVersion "6.1.2"
 #endif
 #define AppName "Migrador de Flujos"
 #define AppExe "Migrador de Flujos.exe"
