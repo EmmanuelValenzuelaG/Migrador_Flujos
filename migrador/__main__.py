@@ -78,7 +78,7 @@ def main(argv=None):
                 raise StartupError("El puerto indicado con --port está fuera de rango (0 a 65535).")
             if args.browser:
                 with local_server(app, port) as (url, exited):
-                    publish_port(int(url.rsplit(":", 1)[1]))
+                    publish_port(int(url.rsplit(":", 1)[1]), "browser")
                     print(f"Migrador de Flujos disponible en {url}", flush=True)
                     if config.get("FLOW_OPEN_BROWSER", "1") == "1":
                         webbrowser.open(url)
@@ -86,6 +86,10 @@ def main(argv=None):
                 return 1
             run_desktop(app, root, port, publish_port)
     except InstanceRunning as exc:
+        if exc.mode == "browser" and exc.port:
+            # La app ya corre en el navegador (modo de respaldo): se vuelve a abrir la pestaña.
+            webbrowser.open(f"http://127.0.0.1:{exc.port}")
+            return 0
         message = str(exc)
         print(message + (f" (127.0.0.1:{exc.port})" if exc.port else ""), file=sys.stderr)
         if not args.browser:

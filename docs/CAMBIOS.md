@@ -1,6 +1,11 @@
 # Cambios principales
 
-## 6.1.3 (estable)
+## 6.1.4 (estable)
+
+- Corrige «Failed to resolve Python.Runtime.Loader.Initialize» en Windows (la app no abría): .NET se negaba a cargar los componentes de la ventana. El instalador incluye `python.exe.config` y `pythonw.exe.config` con `loadFromRemoteSources`, `Instalar.cmd` desbloquea los archivos y la app quita la marca «descargado de internet» de esos componentes al iniciar.
+- Si aun así el equipo no permite la ventana propia, la app se abre en el navegador en vez de fallar, avisa al usuario y se cierra sola 20 minutos después de cerrar la pestaña. Volver a abrir el acceso directo reabre la pestaña.
+
+## 6.1.3
 
 - Reabrir la app ya no choca con una ejecución anterior: si la anterior aún se está cerrando, espera hasta 15 segundos; si quedó colgada sin ventana ni respuesta, la cierra sola y abre normalmente. Si la otra ventana sí está abierta, avisa «ya está abierto» sin mostrar puertos.
 - Al cerrar la ventana, el cierre de sesiones (Tableau, Oracle, Microsoft) tiene un límite de 10 segundos y el proceso siempre termina, aunque la red o la VPN no respondan.

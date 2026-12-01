@@ -53,6 +53,9 @@ function selectNav(item){
 async function loadKind(kind, force=false){loading.value[kind]=true;try{if(kind==='flow'){const r=await api('/api/connect',{force}, {dedupe:!force});flows.value=r.flows||[];projects.value=r.projects||[];connected.value=true;addLog({message:`Conectado a Tableau: ${flows.value.length} ${flows.value.length===1?'flujo':'flujos'} en Test y ${projects.value.length} carpetas en Producción.`,type:'success'})}else{const r=await api(kind==='ds'?'/api/ds/list':'/api/wb/list',{force}, {dedupe:!force});if(kind==='ds')datasources.value=r.items||[];else workbooks.value=r.items||[];connected.value=true}}catch(e){addLog({message:e.message,type:'error'});if(kind==='flow')connected.value=false}finally{loading.value[kind]=false}}
 async function refresh(kind){if(kind==='flow')await loadKind('flow',true);else await loadKind(kind,true)}
 async function logout(){try{await api('/api/logout',{})}finally{location.href='/login'}}
+// Señal de vida: en el modo navegador de respaldo la app se cierra sola cuando no hay pestañas abiertas.
+setInterval(() => fetch('/healthz', { cache: 'no-store' }).catch(() => {}), 120000)
+
 onMounted(async () => {
   try {
     const me = await api('/api/me', undefined, { dedupe: true })

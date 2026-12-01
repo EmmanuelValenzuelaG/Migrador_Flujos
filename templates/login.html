@@ -13,4 +13,4 @@ async function checkSetup(){try{const r=await fetch('/api/setup_status');const d
 window.addEventListener('pywebviewready',()=>{if(!setupBox.hidden)showSetup()});
 checkSetup();
 btnImport.addEventListener('click',async()=>{const api=bridge();if(!api)return;btnImport.disabled=true;setupMsg.hidden=true;try{const r=await api.import_previous();if(r.cancelled)return;setupMsg.className=r.ok?'ok':'error';setupMsg.textContent=r.ok?r.message:r.error;setupMsg.hidden=false;if(r.ok){err.hidden=true;const s=await (await fetch('/api/setup_status')).json();if(s.oracle_configured){setupText.textContent='Oracle quedó configurado.';btnImport.hidden=true}}}catch(e){setupMsg.className='error';setupMsg.textContent='No se pudo importar la configuración.';setupMsg.hidden=false}finally{btnImport.disabled=false}});
-</script></body></html>
+setInterval(()=>fetch('/healthz',{cache:'no-store'}).catch(()=>{}),120000);</script></body></html>

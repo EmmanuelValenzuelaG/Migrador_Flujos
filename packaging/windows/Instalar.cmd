@@ -25,6 +25,9 @@ if %ERRORLEVEL% GEQ 8 (
   exit /b 1
 )
 
+rem Quita la marca "descargado de internet" para que Windows deje cargar los componentes de la ventana.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Migrador de Flujos') -Recurse -File | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1
+
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$d = Join-Path $env:LOCALAPPDATA 'Programs\Migrador de Flujos'; $w = New-Object -ComObject WScript.Shell; foreach ($p in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) { $s = $w.CreateShortcut((Join-Path $p 'Migrador de Flujos.lnk')); $s.TargetPath = Join-Path $d 'python\pythonw.exe'; $s.Arguments = '-m migrador'; $s.WorkingDirectory = Join-Path $d 'app'; $s.IconLocation = (Join-Path $d 'migrador.ico'); $s.Description = 'Migrador de Flujos Tableau'; $s.Save() }"
 if errorlevel 1 echo Aviso: no se pudieron crear los accesos directos. Puedes abrir "%DEST%\python\pythonw.exe -m migrador".
 

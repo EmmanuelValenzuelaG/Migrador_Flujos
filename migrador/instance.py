@@ -9,10 +9,11 @@ from time import monotonic, sleep
 
 
 class InstanceRunning(RuntimeError):
-    def __init__(self, port, pid=None):
+    def __init__(self, port, pid=None, mode=None):
         super().__init__("El Migrador de Flujos ya está abierto. Búscalo en la barra de tareas.")
         self.port = port
         self.pid = pid
+        self.mode = mode
 
 
 def _lock(handle):
@@ -48,9 +49,9 @@ def _owner(handle):
     try:
         handle.seek(1)
         data = json.loads(handle.read())
-        return data.get("port"), data.get("pid")
+        return data.get("port"), data.get("pid"), data.get("mode")
     except (OSError, ValueError, AttributeError):
-        return None, None
+        return None, None, None
 
 
 @contextmanager
@@ -71,10 +72,10 @@ def instance_lock(directory, wait=0):
                     raise InstanceRunning(*_owner(handle)) from None
                 sleep(0.25)
 
-        def publish(port):
+        def publish(port, mode=None):
             handle.seek(0)
             handle.truncate()
-            handle.write(b" " + json.dumps({"pid": os.getpid(), "port": port}).encode())
+            handle.write(b" " + json.dumps({"pid": os.getpid(), "port": port, "mode": mode}).encode())
             handle.flush()
 
         try:

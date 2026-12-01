@@ -245,17 +245,80 @@ def _importer(app, root):
     return run
 
 
-def run_desktop(app, root, port, publish_port):
-    import webview
+IDLE_LIMIT = 20 * 60
+BROWSER_FALLBACK_MESSAGE = (
+    "Este equipo no permitió abrir la ventana propia del Migrador de Flujos, así que se abrió en tu navegador. "
+    "Puedes trabajar normalmente ahí. Para volver a la app, ábrela de nuevo desde su acceso directo. "
+    "Se cierra sola 20 minutos después de cerrar la pestaña.")
 
-    app.config["DESKTOP"] = True
-    with local_server(app, port) as (url, _):
-        publish_port(int(url.rsplit(":", 1)[1]))
+
+def unblock_windows_components(base=None):
+    """Quita la marca «descargado de internet» de las DLL de la ventana (si no, .NET se niega a cargarlas)."""
+    import sys
+    base = Path(base or sys.prefix) / "Lib" / "site-packages"
+    removed = 0
+    for package in ("pythonnet", "clr_loader", "webview"):
+        folder = base / package
+        if not folder.is_dir():
+            continue
+        for dll in folder.rglob("*.dll"):
+            try:
+                os.remove(f"{dll}:Zone.Identifier")
+                removed += 1
+            except OSError:
+                pass
+    if removed:
+        logger.info("Se desbloquearon %s componentes de la ventana marcados como descargados.", removed)
+    return removed
+
+
+def run_in_browser(app, url, exited, idle_limit=None):
+    """Modo de respaldo: la app sigue en el navegador y termina tras un rato sin uso."""
+    import webbrowser
+    idle_limit = IDLE_LIMIT if idle_limit is None else idle_limit
+    webbrowser.open(url)
+    while not exited.wait(min(30, idle_limit)):
+        if monotonic() - app.extensions.get("last_request", monotonic()) > idle_limit:
+            logger.info("Se cierra el modo navegador tras %s minutos sin uso.", idle_limit // 60)
+            return
+
+
+def _open_window(app, root, url):
+    """Abre la ventana nativa. Devuelve False si no se pudo mostrar en este equipo."""
+    shown = Event()
+    try:
+        import webview
+
         bridge = NativeBridge(root, webview.FileDialog, importer=_importer(app, root))
         bridge._window = webview.create_window(
             APP_NAME, url, width=1360, height=860, min_size=(1100, 700), js_api=bridge)
+        try:
+            bridge._window.events.shown += shown.set
+        except Exception:
+            pass
         options = {"gui": "edgechromium"} if platform.system() == "Windows" else {}
         webview.start(**options)
+        return True
+    except Exception:
+        if shown.is_set():
+            raise
+        logger.exception("No se pudo abrir la ventana de escritorio; se usa el navegador.")
+        return False
+
+
+def run_desktop(app, root, port, publish_port):
+    if platform.system() == "Windows":
+        unblock_windows_components()
+    app.config["DESKTOP"] = True
+    with local_server(app, port) as (url, exited):
+        port_number = int(url.rsplit(":", 1)[1])
+        publish_port(port_number)
+        if _open_window(app, root, url):
+            return
+        app.config["DESKTOP"] = False
+        publish_port(port_number, "browser")
+        Thread(target=show_message, args=(BROWSER_FALLBACK_MESSAGE,), daemon=True).start()
+        run_in_browser(app, url, exited)
 
 
 def show_message(message):

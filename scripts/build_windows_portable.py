@@ -110,7 +110,23 @@ def write_initial_credentials(target: Path):
     subprocess.run([str(python), "-c", code, str(target)], cwd=ROOT, check=True)
 
 
-def check_payload(app_dir: Path):
+# .NET Framework rechaza cargar Python.Runtime.dll (ventana de escritorio) si Windows marcó los archivos como
+# descargados de internet. Esta configuración del ejecutable lo permite para los archivos de la propia app.
+DOTNET_CONFIG = """<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <runtime>
+    <loadFromRemoteSources enabled="true"/>
+  </runtime>
+</configuration>
+"""
+
+
+def write_dotnet_config(python_dir: Path):
+    for exe in ("python.exe", "pythonw.exe"):
+        (python_dir / f"{exe}.config").write_text(DOTNET_CONFIG, encoding="utf-8")
+
+
+def check_payload(app_dir: Path, python_dir: Path | None = None):
     """Falla el armado si falta algo que la app necesita para mostrar la interfaz."""
     import json
     manifest = app_dir / "static" / "vue" / ".vite" / "manifest.json"
@@ -123,6 +139,10 @@ def check_payload(app_dir: Path):
     for name in ("templates/login.html", "templates/vue.html"):
         if not (app_dir / name).is_file():
             raise SystemExit(f"Falta {name} en el instalador.")
+    if python_dir is not None:
+        for exe in ("python.exe", "pythonw.exe"):
+            if "loadFromRemoteSources" not in (python_dir / f"{exe}.config").read_text(encoding="utf-8"):
+                raise SystemExit(f"Falta python/{exe}.config: la ventana de escritorio podría no abrir.")
 
 
 def check_publishable():
@@ -192,7 +212,8 @@ def main():
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
     for name in ("migrador", "templates", "static"):
         shutil.copytree(ROOT / name, app_dir / name, ignore=ignore)
-    check_payload(app_dir)
+    write_dotnet_config(payload / "python")
+    check_payload(app_dir, payload / "python")
     shutil.copy2(ROOT / "packaging" / "empresa.env", app_dir / "empresa.env")
     credentials = app_dir / "credenciales-iniciales.env"
     if con_claves:

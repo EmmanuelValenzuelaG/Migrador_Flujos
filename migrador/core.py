@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from datetime import timedelta
 import os
+from time import monotonic
 from pathlib import Path
 import secrets
 import threading
@@ -13,7 +14,7 @@ from .config import CONFIG, RuntimeConfig
 from .logging_setup import logger
 from .paths import data_dir, data_path, exe_dir, resource_path, user_root
 
-__version__ = "6.1.3"
+__version__ = "6.1.4"
 
 state = SharedState({"connected": False}, ttl={
     "flows": 120, "projects": 300, "dest_ds_full": 120,
@@ -66,6 +67,8 @@ def create_app(config=None):
     app.config.update(config or {})
     app.extensions["migrador_config"] = app.config.get("RUNTIME_CONFIG") or RuntimeConfig(
         Path(app.config.get("FLOW_DATA_DIR") or user_root()) / ".env")
+    app.extensions["last_request"] = monotonic()
+    app.before_request(lambda: app.extensions.__setitem__("last_request", monotonic()))
     app.before_request(validate_request)
     app.after_request(_security_headers)
     app.after_request(attach_simulation)
