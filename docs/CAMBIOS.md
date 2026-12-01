@@ -1,6 +1,13 @@
 # Cambios principales
 
-## 6.1.2 (estable)
+## 6.1.3 (estable)
+
+- Reabrir la app ya no choca con una ejecución anterior: si la anterior aún se está cerrando, espera hasta 15 segundos; si quedó colgada sin ventana ni respuesta, la cierra sola y abre normalmente. Si la otra ventana sí está abierta, avisa «ya está abierto» sin mostrar puertos.
+- Al cerrar la ventana, el cierre de sesiones (Tableau, Oracle, Microsoft) tiene un límite de 10 segundos y el proceso siempre termina, aunque la red o la VPN no respondan.
+- `FLOW_PORT` inválido o fuera de rango ya no impide abrir la app: se usa un puerto libre y se anota en la bitácora.
+- Los errores de arranque dicen la causa real o dónde está la bitácora, en vez del genérico «Revisa el puerto».
+
+## 6.1.2
 
 - Puerto ocupado: si el puerto configurado (`FLOW_PORT`, por ejemplo el 55480 que trae la 5.1.1) o el de `--port` está en uso, la app prueba los 9 siguientes y, si tampoco están libres, usa uno libre que asigna el sistema. Lo anota en la bitácora.
 - En Windows el puerto se reserva en modo exclusivo: antes Waitress podía compartir un puerto ya ocupado por otro programa en vez de avisar.

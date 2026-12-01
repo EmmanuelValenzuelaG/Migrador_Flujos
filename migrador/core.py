@@ -13,7 +13,7 @@ from .config import CONFIG, RuntimeConfig
 from .logging_setup import logger
 from .paths import data_dir, data_path, exe_dir, resource_path, user_root
 
-__version__ = "6.1.2"
+__version__ = "6.1.3"
 
 state = SharedState({"connected": False}, ttl={
     "flows": 120, "projects": 300, "dest_ds_full": 120,

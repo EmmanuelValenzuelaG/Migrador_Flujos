@@ -6,7 +6,7 @@ Unicode true
   !define OUTFILE "Migrador de Flujos.exe"
 !endif
 !ifndef VERSION
-  !define VERSION "6.1.2"
+  !define VERSION "6.1.3"
 !endif
 Name "Migrador de Flujos"
 OutFile "${OUTFILE}"

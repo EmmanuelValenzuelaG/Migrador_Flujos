@@ -4,12 +4,15 @@ import errno
 import json
 import os
 from pathlib import Path
+import signal
+from time import monotonic, sleep
 
 
 class InstanceRunning(RuntimeError):
-    def __init__(self, port):
-        super().__init__("El Migrador de Flujos ya está abierto.")
+    def __init__(self, port, pid=None):
+        super().__init__("El Migrador de Flujos ya está abierto. Búscalo en la barra de tareas.")
         self.port = port
+        self.pid = pid
 
 
 def _lock(handle):
@@ -32,22 +35,41 @@ def _unlock(handle):
         fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def terminate(pid):
+    """Cierra un proceso anterior del Migrador que quedó sin responder."""
+    try:
+        os.kill(int(pid), signal.SIGTERM)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _owner(handle):
+    try:
+        handle.seek(1)
+        data = json.loads(handle.read())
+        return data.get("port"), data.get("pid")
+    except (OSError, ValueError, AttributeError):
+        return None, None
+
+
 @contextmanager
-def instance_lock(directory):
+def instance_lock(directory, wait=0):
+    """Bloqueo exclusivo; con wait espera hasta esos segundos a que se libere (p. ej. al reabrir)."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / "migrador.lock").open("a+b") as handle:
-        try:
-            _lock(handle)
-        except OSError as exc:
-            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
-                raise
+        deadline = monotonic() + wait
+        while True:
             try:
-                handle.seek(1)
-                port = json.loads(handle.read()).get("port")
-            except (OSError, ValueError, AttributeError):
-                port = None
-            raise InstanceRunning(port) from None
+                _lock(handle)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise
+                if monotonic() >= deadline:
+                    raise InstanceRunning(*_owner(handle)) from None
+                sleep(0.25)
 
         def publish(port):
             handle.seek(0)

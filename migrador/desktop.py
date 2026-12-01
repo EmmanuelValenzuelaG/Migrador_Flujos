@@ -21,6 +21,14 @@ from .paths import APP_NAME, safe_filename
 from .tableau import close_tableau_sessions
 
 
+class StartupError(RuntimeError):
+    """Falla de arranque con un mensaje que se puede mostrar tal cual."""
+
+
+SHUTDOWN_TIMEOUT = 10
+READY_TIMEOUT = 30
+
+
 class NativeBridge:
     def __init__(self, root, file_dialog, importer=None):
         self._root = Path(root)
@@ -106,9 +114,22 @@ class NativeBridge:
         return None
 
 
+def responds(url, attempts=3):
+    """True si un Migrador ya abierto contesta en esa dirección."""
+    opener = build_opener(ProxyHandler({}))
+    for _ in range(attempts):
+        try:
+            with opener.open(url + "/healthz", timeout=2) as response:
+                if response.status == 200:
+                    return True
+        except (OSError, URLError):
+            pass
+    return False
+
+
 def _wait_ready(url, exited):
     opener = build_opener(ProxyHandler({}))
-    deadline = monotonic() + 10
+    deadline = monotonic() + READY_TIMEOUT
     while not exited.is_set() and monotonic() < deadline:
         try:
             with opener.open(url + "/healthz", timeout=0.5) as response:
@@ -116,7 +137,7 @@ def _wait_ready(url, exited):
                     return
         except (OSError, URLError):
             exited.wait(0.05)
-    raise RuntimeError("El servidor local no respondió durante el arranque.")
+    raise StartupError("El servidor interno de la app no respondió al iniciar. Cierra la app, espera unos segundos y vuelve a abrirla; si se repite, revisa la bitácora.")
 
 
 HOST = "127.0.0.1"
@@ -150,7 +171,7 @@ def bind_local_socket(port):
                 return sock
     sock = _try_bind(0)
     if sock is None:
-        raise RuntimeError("No hay un puerto local disponible para iniciar el Migrador de Flujos.")
+        raise StartupError("No hay un puerto local disponible para iniciar el Migrador de Flujos. Reinicia el equipo y vuelve a intentarlo.")
     if port:
         logger.warning("Los puertos %s a %s están ocupados; se usa el %s.", port,
                        min(port + PORT_ATTEMPTS, 65536) - 1, sock.getsockname()[1])
@@ -191,9 +212,23 @@ def local_server(app, port):
                 thread.join(timeout=5)
             server.task_dispatcher.shutdown()
         finally:
-            stop_graph()
-            close_tableau_sessions()
-            close_oracle_pool()
+            _close_sessions()
+
+
+def _close_sessions():
+    """Cierra Graph, Tableau y Oracle sin dejar el proceso colgado si la red no responde."""
+    def run():
+        for step in (stop_graph, close_tableau_sessions, close_oracle_pool):
+            try:
+                step()
+            except Exception:
+                logger.warning("No se pudo cerrar una sesión al salir.", exc_info=True)
+
+    worker = Thread(target=run, name="cierre", daemon=True)
+    worker.start()
+    worker.join(SHUTDOWN_TIMEOUT)
+    if worker.is_alive():
+        logger.warning("El cierre de sesiones tardó más de %s s; la app se cierra igual.", SHUTDOWN_TIMEOUT)
 
 
 def _importer(app, root):
