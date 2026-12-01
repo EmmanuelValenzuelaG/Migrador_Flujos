@@ -1,6 +1,11 @@
 # Cambios principales
 
-## 6.1.4 (estable)
+## 6.1.5 (estable)
+
+- Usuario local de configuración `adm`: entra sin Oracle (sirve justo cuando la cuenta de servicio de Oracle aún no funciona) y solo puede ver y guardar la Configuración (Oracle, PAT de Tableau, servidores, roles). No accede a migraciones, permisos ni administración de usuarios. La clave se guarda como hash, nunca en texto plano; las claves que se ingresan van al almacén seguro del sistema.
+- El aviso «Oracle rechazó el usuario o la clave del servicio» indica que se puede corregir ingresando con `adm`.
+
+## 6.1.4
 
 - Corrige «Failed to resolve Python.Runtime.Loader.Initialize» en Windows (la app no abría): .NET se negaba a cargar los componentes de la ventana. El instalador incluye `python.exe.config` y `pythonw.exe.config` con `loadFromRemoteSources`, `Instalar.cmd` desbloquea los archivos y la app quita la marca «descargado de internet» de esos componentes al iniciar.
 - Si aun así el equipo no permite la ventana propia, la app se abre en el navegador en vez de fallar, avisa al usuario y se cierra sola 20 minutos después de cerrar la pestaña. Volver a abrir el acceso directo reabre la pestaña.

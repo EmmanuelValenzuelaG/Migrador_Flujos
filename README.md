@@ -1,4 +1,4 @@
-# Migrador de Flujos Tableau 6.1.4
+# Migrador de Flujos Tableau 6.1.5
 
 Aplicación local para inspeccionar y migrar flujos de Tableau Prep, fuentes publicadas y libros entre Test/PreProd y Producción. Incluye administración de roles Oracle, copia de permisos Tableau y endpoints para Microsoft Graph y Scheduler. La interfaz Vue compilada se distribuye con la aplicación.
 
@@ -23,6 +23,8 @@ python3.12 -m venv .venv
 ```
 
 En una instalación nueva, crea la configuración a partir de `.env.example` en el directorio de usuario y completa Oracle para habilitar el primer ingreso. Los administradores pueden editar la configuración de los servicios en la aplicación. `SOURCE_*` corresponde a Test/PreProd y `DEST_*` a Producción. El sitio puede quedar vacío para el sitio predeterminado. Oracle admite Easy Connect o un alias TNS y las claves heredadas `ORACLE_USER`, `ORACLE_PASSWORD` y `ORACLE_DSN`.
+
+Para configurar una instalación nueva sin depender de Oracle, ingresa con el usuario local `adm`: solo da acceso a la pantalla de Configuración. Después cierra sesión e ingresa con tu cuenta corporativa.
 
 La aplicación escucha en `127.0.0.1`. En escritorio selecciona un puerto libre. `--port` y `FLOW_PORT` permiten especificarlo, con prioridad para `--port`. Si ese puerto está ocupado, prueba los 9 siguientes y luego uno libre del sistema, y lo anota en la bitácora. Un segundo arranque avisa que ya hay una instancia activa para el mismo directorio. La ventana de escritorio permite seleccionar la carpeta de TNS, guardar reportes y abrir respaldos locales.
 

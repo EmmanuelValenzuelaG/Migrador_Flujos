@@ -52,6 +52,19 @@ def api_login():
                         "error": "Demasiados intentos. Espera cinco minutos."}), 429
     if not login or not password:
         return jsonify({"ok": False, "error": "Ingresa tu correo y clave."}), 400
+    from .. import local_admin
+    if local_admin.is_username(login):
+        # Usuario local de configuración: no consulta Oracle (sirve justamente cuando Oracle no funciona).
+        if not local_admin.check_password(password):
+            _record_login_failure(client_ip)
+            return jsonify({"ok": False, "error": "Correo o clave incorrectos."}), 401
+        with _LOGIN_LOCK:
+            _LOGIN_ATTEMPTS.pop(client_ip, None)
+        session.clear()
+        session["local_admin"] = True
+        session.permanent = True
+        logger.warning("Ingreso con el usuario local de configuración (adm).")
+        return jsonify({"ok": True, "user": current_user()})
     try:
         row = verify_credentials(login, password)
     except Exception as exc:

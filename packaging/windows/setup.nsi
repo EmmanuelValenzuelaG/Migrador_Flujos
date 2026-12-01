@@ -4,7 +4,7 @@ Unicode true
 !include "Sections.nsh"
 !include "LogicLib.nsh"
 !ifndef VERSION
-  !define VERSION "6.1.4"
+  !define VERSION "6.1.5"
 !endif
 !ifndef PAYLOAD
   !define PAYLOAD "..\..\build\windows\payload"

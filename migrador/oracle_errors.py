@@ -27,7 +27,8 @@ def describe_oracle_error(exc, dsn=""):
     if not (dsn or "").strip() or "Oracle no configurado" in text:
         return ("ORACLE_NOT_CONFIGURED",
                 "Oracle no está configurado en este equipo. Pulsa «Importar configuración de la versión 5.1.1» "
-                "y elige la carpeta donde está instalada la versión anterior.")
+                "y elige la carpeta donde está instalada la versión anterior, o ingresa con el usuario de configuración "
+                "«adm» para completarla.")
     if any(isinstance(error, socket.gaierror) for error in errors) or "getaddrinfo" in text \
             or "nodename nor servname" in text or "Name or service not known" in text:
         return ("ORACLE_HOST_NOT_FOUND",
@@ -35,7 +36,7 @@ def describe_oracle_error(exc, dsn=""):
     if "ORA-01017" in text:
         return ("ORACLE_BAD_SERVICE_CREDENTIALS",
                 "Oracle rechazó el usuario o la clave del servicio (ORA_USER/ORA_PASSWORD) configurados en la app. "
-                "Revisa la configuración de Oracle.")
+                "Para corregirla, ingresa con el usuario de configuración «adm» y revisa la sección Oracle.")
     if "ORA-28000" in text:
         return ("ORACLE_ACCOUNT_LOCKED", "La cuenta de servicio de Oracle está bloqueada (ORA-28000).")
     if "ORA-28001" in text:

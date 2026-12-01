@@ -14,7 +14,7 @@ from .config import CONFIG, RuntimeConfig
 from .logging_setup import logger
 from .paths import data_dir, data_path, exe_dir, resource_path, user_root
 
-__version__ = "6.1.4"
+__version__ = "6.1.5"
 
 state = SharedState({"connected": False}, ttl={
     "flows": 120, "projects": 300, "dest_ds_full": 120,
@@ -52,6 +52,7 @@ def create_app(config=None):
     """Construye Flask sin cargar archivos de configuración ni abrir conexiones."""
     from .errors import _payload_too_large, _security_headers, _unhandled_error
     from .routes import register_blueprints
+    from .local_admin import restrict_request as restrict_local_admin
     from .safety import attach_simulation, validate_request
 
     app = Flask(__name__, template_folder=str(resource_path("templates")),
@@ -70,6 +71,7 @@ def create_app(config=None):
     app.extensions["last_request"] = monotonic()
     app.before_request(lambda: app.extensions.__setitem__("last_request", monotonic()))
     app.before_request(validate_request)
+    app.before_request(restrict_local_admin)
     app.after_request(_security_headers)
     app.after_request(attach_simulation)
     app.register_error_handler(413, _payload_too_large)

@@ -3,7 +3,7 @@ from flask import jsonify, request
 from ..core import MODULES, MODULE_KEYS, logger, operation_guard
 from .. import auth as auth_config
 from ..config import ENV_SCHEMA, current_config
-from ..auth import MODULE_ROLE_ID, _is_active, _reload_runtime_config, current_user, invalidate_user_cache, ora_transaction, ora_query, require_admin
+from ..auth import MODULE_ROLE_ID, _is_active, _reload_runtime_config, current_user, invalidate_user_cache, ora_transaction, ora_query, require_admin, require_config_admin
 from ..flow_analysis import _FLOW_ANALYSIS_CACHE
 
 bp = Blueprint("admin", __name__)
@@ -109,7 +109,7 @@ def api_admin_user_roles():
 
 
 @bp.route("/api/admin/env")
-@require_admin
+@require_config_admin
 def api_admin_env():
     config = current_config()
     values, configured = config.public_values()
@@ -118,7 +118,7 @@ def api_admin_env():
 
 
 @bp.route("/api/admin/env/save", methods=["POST"])
-@require_admin
+@require_config_admin
 def api_admin_env_save():
     data = request.json or {}
     updates = data.get("vars") or {}

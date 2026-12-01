@@ -174,6 +174,9 @@ def invalidate_user_cache(uid=None):
 
 
 def current_user():
+    if session.get("local_admin") is True:
+        from .local_admin import USER
+        return dict(USER)
     uid = session.get("uid")
     if not uid:
         return None
@@ -223,6 +226,18 @@ def require_admin(fn):
         if not u:
             return jsonify({"ok": False, "error": "No autenticado.", "auth": False}), 401
         if not u["is_admin"]:
+            return jsonify({"ok": False, "error": "Requiere administrador."}), 403
+        return fn(*a, **kw)
+    return wrap
+
+def require_config_admin(fn):
+    """Administrador de la app o usuario local de configuración (adm)."""
+    @functools.wraps(fn)
+    def wrap(*a, **kw):
+        u = current_user()
+        if not u:
+            return jsonify({"ok": False, "error": "No autenticado.", "auth": False}), 401
+        if not (u["is_admin"] or u.get("config_only")):
             return jsonify({"ok": False, "error": "Requiere administrador."}), 403
         return fn(*a, **kw)
     return wrap
